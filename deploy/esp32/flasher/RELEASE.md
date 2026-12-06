@@ -2,6 +2,9 @@ Setup tool for the ESP32 pull agent: flashes a board with the firmware and its s
 
 **Download** `zk-agent-setup-windows.zip` (Windows) or `zk-agent-setup-linux.zip` (Linux), unzip, and keep `zk-agent.bin` next to the app. Instructions: `README.md` in the zip.
 
+**New in version 3**
+- Linux: *Get certificate* and *Check for updates* work on Arch, Fedora, openSUSE and other distributions that are not Debian or Ubuntu. Version 2 failed there with `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`, because the app's built-in OpenSSL looked for this computer's trusted certificates only where Debian keeps them. Version 2 cannot download version 3 on those systems for the same reason: replace it by hand, or start it once as `SSL_CERT_FILE=/etc/ssl/cert.pem ./zk-agent-setup` and use *Check for updates*.
+
 **New in version 2**
 - The app updates itself: it looks for a newer version when it starts (or on *Check for updates*), asks, checks the download against the release's checksums, and restarts. Version 1 has no updater: replace it by hand once.
 - A board plugged in after the window opened shows up by itself (the first time on a PC, Windows takes a minute to install the USB driver).

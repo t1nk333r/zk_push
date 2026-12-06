@@ -46,7 +46,7 @@ from urllib.parse import urlparse
 
 # The setup tool's release: GitHub release esp32-setup-<VERSION>. Bump it, update RELEASE.md and
 # push the tag to publish one (CI checks that they match).
-VERSION = 2
+VERSION = 3
 COPYRIGHT = "Copyright (c) 2026 Abdulrahman Aloqayli"
 REPO = "t1nk333r/zk_push"
 CHECKSUMS = "zk-agent-setup-SHA256SUMS"
@@ -75,6 +75,27 @@ LETS_ENCRYPT_ROOTS = {
 	"https://letsencrypt.org/certs/gen-y/root-yr.pem": "e57b7e6f150c419102e8d5c055729ff967b9d1a829bf00cec89ca604ebf4a86f",
 }
 LETS_ENCRYPT_ORGS = {"Internet Security Research Group", "ISRG"}
+
+# The Linux app bundles an OpenSSL built on Debian, which looks for trusted roots under /usr/lib/ssl.
+# Arch, Fedora and openSUSE keep them elsewhere, so the app trusted nothing there and could neither
+# fetch a site's certificate nor update itself. The first of these that exists is loaded as well.
+LINUX_CA_FILES = (
+	"/etc/ssl/certs/ca-certificates.crt",  # Debian, Ubuntu, Arch
+	"/etc/pki/tls/certs/ca-bundle.crt",  # Fedora, RHEL
+	"/etc/ssl/ca-bundle.pem",  # openSUSE
+	"/etc/ssl/cert.pem",  # Alpine
+)
+
+
+def tls_context():
+	"""A verifying TLS context that trusts this computer's roots, also from the packaged Linux app.
+	SSL_CERT_FILE / SSL_CERT_DIR, when set, are left to OpenSSL alone."""
+	ctx = ssl.create_default_context()
+	if sys.platform.startswith("linux") and not (os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR")):
+		path = next((p for p in LINUX_CA_FILES if os.path.isfile(p)), None)
+		if path:
+			ctx.load_verify_locations(cafile=path)
+	return ctx
 
 
 @dataclass
@@ -191,7 +212,7 @@ def site_root_certificates(site_url):
 	url = urlparse(site_url)
 	if not url.hostname:
 		raise ValueError("enter the site address first")
-	ctx = ssl.create_default_context()
+	ctx = tls_context()
 	with socket.create_connection((url.hostname, url.port or 443), timeout=15) as sock:
 		with ctx.wrap_socket(sock, server_hostname=url.hostname) as tls:
 			if not hasattr(tls, "get_verified_chain"):
@@ -428,7 +449,7 @@ def watch_board(port, log, stop, seconds=120):
 
 def _get(url, timeout=30):
 	request = urllib.request.Request(url, headers={"User-Agent": f"zk-agent-setup/{VERSION}"})
-	return urllib.request.urlopen(request, timeout=timeout, context=ssl.create_default_context())
+	return urllib.request.urlopen(request, timeout=timeout, context=tls_context())
 
 
 def release_asset():
