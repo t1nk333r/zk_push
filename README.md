@@ -1,118 +1,96 @@
 # ZK Push
 
-Receive attendance from ZKTeco devices **directly into ERPNext / HRMS** using the device's
-built-in ADMS ("Cloud Server") push protocol.
+ZK Push is a Frappe app that receives attendance from ZKTeco devices straight into ERPNext / HRMS.
+It uses the device's built-in ADMS ("Cloud Server") push protocol.
 
-The device opens the connection to ERPNext, so **no ports are opened at the office**, and no
-PC, Raspberry Pi, ZKBio Time or Windows server is needed. Works for any number of devices and
-branches.
+The device connects out to ERPNext, so you open no ports at the office and need no PC, Raspberry Pi,
+ZKBio Time or Windows server. One site can take any number of devices and branches.
 
 ```
-[ZKTeco device] --outbound HTTP(S)--> [ERPNext /iclock/*] --> ZK Punch --> Employee Checkin
+[ZKTeco device] --HTTP(S)--> [ERPNext /iclock/*] --> ZK Punch --> Employee Checkin
 ```
 
-Tested on Frappe 15.126 / ERPNext 15.93 / HRMS 15.54 with a ZKTeco MB20-VL
-(ZMM510_TFT platform, firmware Ver 6.60).
+Tested on Frappe 15.126, ERPNext 15.93 and HRMS 15.54 with a ZKTeco MB20-VL (ZMM510_TFT, firmware
+Ver 6.60). The app needs HRMS.
 
-## Features
+## Contents
 
-- **Zero-config endpoint**: `/iclock/cdata`, `/iclock/getrequest`, `/iclock/devicecmd` are served
-  by the app itself; no nginx rewrite.
-- **Safe onboarding**: unknown devices register themselves as *disabled*; nothing is accepted
-  until someone ticks **Enabled**. *Ignore Punches Before* keeps years of device history out.
-- **No duplicates**: each punch has a deterministic name (`<serial>-<user>-<timestamp>`), so
-  retries and full-history re-uploads are ignored; existing checkins are detected.
-- **Fast**: a full history upload (12,000+ punches) is accepted in one request and turned into
-  checkins by a background job in about a minute.
-- **Nothing gets lost**: punches from users not mapped to an employee wait as *Unmatched* and are
-  processed automatically as soon as the employee's Attendance Device ID is set.
-- **Debugging UI**
-  - Device form: Online / Offline, last seen, counts per status, last punch, unmapped users,
-    failed punches.
-  - Punch form: plain-language explanation of the status, key pressed, verification method,
-    *Retry* and *Map to Employee* buttons.
-  - **ZK Unmatched Users** report: one row per unmapped device user, with the name typed on the
-    device and a *Map* button.
-  - **ZK Request Log**: the raw request and response of every exchange (per-device *Debug
-    Logging*, failures always logged, kept 7 days).
-  - **ZK Device Command**: the common device commands from the device form (info, upload or
-    re-upload punches, reboot; and for System Managers: add / update / delete a user, enroll a
-    fingerprint, open the door, clear the log).
-  - **ZK Push workspace** with live counts of unmatched, failed and pending punches.
-- **ZK Time Card** report: Attendance laid out like the ZKTeco Time Card (Late, Early, OT, Work,
-  ATT, Actual ATT, totals), one-punch days flagged, and an optional monthly pay estimate.
+- [What it does](#what-it-does)
+- [Install](#install)
+- [Update](#update)
+- [Migrate](#migrate)
+- [Reinstall](#reinstall)
+- [Uninstall](#uninstall)
+- [Move to another server](#move-to-another-server)
+- [Set up the device](#set-up-the-device)
+- [Map employees](#map-employees)
+- [Devices that cannot push (pull mode)](#devices-that-cannot-push-pull-mode)
+- [Daily attendance](#daily-attendance)
+- [ZK Time Card report](#zk-time-card-report)
+- [Reference](#reference)
+- [Troubleshooting](#troubleshooting)
+- [Security](#security)
+- [Development](#development)
 
-## How it works
+## What it does
 
-| Device request | What ZK Push does |
-|---|---|
-| `GET /iclock/cdata` (handshake) | Replies with push options (real-time attendance logs only) |
-| `POST /iclock/cdata?table=ATTLOG` | Stores each line as a **ZK Punch** (Pending), replies `OK: n` |
-| `GET /iclock/getrequest` | Updates device status; hands out the next queued command |
-| `POST /iclock/devicecmd` | Stores the command result |
-| background job | Converts Pending punches into **Employee Checkins** |
-
-Punches are matched on the Employee field **Attendance Device ID (Biometric/RF tag ID)**, not
-on the ERPNext Employee ID, so device user IDs and ERPNext IDs can be completely different.
-
-| Punch status | Meaning |
-|---|---|
-| Pending | Received, waiting for the background job |
-| Created | Employee Checkin created |
-| Duplicate | A checkin for that employee at that time already existed, or one within *Ignore Repeat Punches Within* (a double tap) |
-| Unmatched | No employee has this Attendance Device ID (yet) |
-| Skipped | Older than the device's *Ignore Punches Before* |
-| Error | HRMS rejected the checkin; the reason is shown on the punch |
+- A new device registers itself as disabled. The site accepts nothing from it until you tick
+  **Enabled**.
+- Retries and re-uploads never make a second checkin. A history of 12,000+ punches becomes Employee
+  Checkins in about a minute.
+- Punches from device users with no matching employee wait as *Unmatched*, and go through as soon as
+  you set that employee's Attendance Device ID.
+- The device and punch forms show what happened and why, and **ZK Request Log** keeps each raw
+  exchange for 7 days.
+- You can send device commands (re-upload punches, reboot, users, fingerprints, open door) from the
+  ZK Device form.
+- The **ZK Time Card** report lays out Attendance like the ZKTeco Time Card, with an optional
+  monthly pay estimate.
 
 ## Install
 
-Step-by-step rollout to a test site, then production, including flashing the ESP32 agent:
+For a full rollout (test site, then production, then the ESP32 agent), follow
 [deploy/DEPLOYMENT-WORKBOOK.md](deploy/DEPLOYMENT-WORKBOOK.md).
 
-### Bench
+### 1. Add the app
+
+On a bench:
 
 ```bash
 cd ~/frappe-bench
-bench get-app https://github.com/t1nk333r/zk_push
+bench get-app https://github.com/t1nk333r/zk_push          # add --branch v0.4.0 for a fixed release
 bench --site <your-site> install-app zk_push
+bench restart
 ```
 
-Then restart the web and worker processes so they load the new app (`bench restart`, or
-`sudo supervisorctl restart all`, or the `frappe-bench-*` systemd units). A graceful `HUP`
-reload is **not** enough the first time: bench runs gunicorn with `--preload`, so a newly
-installed app is only importable after a real restart.
+A graceful `HUP` reload is not enough after a first install. Gunicorn runs with `--preload` and
+loads a new app only on a full restart. The restart takes every site on the bench offline for a few
+seconds. The app is active only on sites where you ran `install-app`.
 
-On a bench with several sites, the app is only active on sites where you run `install-app`;
-always pass `--site`. The restart is shared, so the other sites are unavailable for a few
-seconds.
-
-Update later with `bench update --apps zk_push` or `cd apps/zk_push && git pull`, then
-`bench --site <your-site> migrate`.
-
-To upgrade from the site instead (page **ZK Push Update**, System Managers), an administrator
-installs the upgrade agent once: see [deploy/upgrade-agent](deploy/upgrade-agent/README.md). The agent
-installs only releases signed with the zk_push release key. Not for frappe_docker, where the app is
-part of the image.
-
-### frappe_docker
-
-Add `{"url": "https://github.com/t1nk333r/zk_push", "branch": "main"}` to `apps.json` and
-rebuild your image, or layer the app onto an existing image:
+On frappe_docker, add `{"url": "https://github.com/t1nk333r/zk_push", "branch": "main"}` to
+`apps.json` and rebuild your image. Or layer the app onto the image you use now:
 
 ```bash
 git clone https://github.com/t1nk333r/zk_push && cd zk_push
 docker build -f deploy/Containerfile --build-arg BASE_IMAGE=my-erpnext:v15 -t my-erpnext:v15-zkpush .
 ```
 
-Use the new image for every service, `docker compose up -d`, then
-`docker compose exec backend bench --site <your-site> install-app zk_push`.
+Set the new image on every service, then:
 
-## Reverse proxy: let `/iclock/` through on plain HTTP
+```bash
+docker compose up -d
+docker compose exec backend bench --site <your-site> install-app zk_push
+docker compose restart backend queue-short queue-long scheduler
+```
 
-Many ZKTeco firmwares (including the MB20-VL's) **can only push over plain HTTP and do not
-follow redirects**. If your site redirects HTTP → HTTPS, add an exception for `/iclock/`.
+### 2. Let `/iclock/` through on plain HTTP
 
-Bench-generated nginx (`/etc/nginx/conf.d/frappe-bench.conf`), port-80 block of your site:
+Many ZKTeco firmwares, the MB20-VL's included, push only over plain HTTP and do not follow
+redirects. If your site redirects HTTP to HTTPS, exempt `/iclock/`. If the device supports HTTPS,
+use port 443 and skip this step.
+
+For bench-generated nginx, edit the port-80 block of your site in
+`/etc/nginx/conf.d/frappe-bench.conf`:
 
 ```nginx
 server {
@@ -135,11 +113,11 @@ server {
 }
 ```
 
-If one port-80 block lists several sites, give this site its own block so the others keep
-their plain redirect. `bench setup nginx` / `bench setup lets-encrypt` regenerate this file:
-re-apply the change afterwards.
+If one port-80 block lists several sites, give this site its own block so the others keep their
+redirect. `bench setup nginx` and `bench setup lets-encrypt` rewrite this file, so re-apply the
+change after running them.
 
-Caddy:
+For Caddy:
 
 ```caddy
 http://erp.example.com {
@@ -152,71 +130,221 @@ http://erp.example.com {
 }
 ```
 
-If the device supports HTTPS, use port 443 and skip the exception.
-
-Check from anywhere:
+### 3. Check the endpoint
 
 ```bash
-curl -i "http://erp.example.com/iclock/getrequest?SN=TEST0000001"   # 403 ERROR: device not enabled
+curl -i "http://erp.example.com/iclock/getrequest?SN=TEST0000001"   # expect 403 ERROR: device not enabled
 python tools/simulate_device.py http://erp.example.com --sn TEST0000001
 ```
 
-then delete the `TEST0000001` ZK Device.
+A `404` means the app is not active on the site. Delete the `TEST0000001` ZK Device afterwards.
 
-## Configure the device
+Then [set up the device](#set-up-the-device) and [map employees](#map-employees).
 
-On the terminal: **Menu → COMM. → Cloud Server Setting**
+## Update
+
+Back up first:
+
+```bash
+bench --site <your-site> backup --with-files
+```
+
+On a bench, move the app to the newest release, migrate, and restart:
+
+```bash
+cd ~/frappe-bench/apps/zk_push
+git fetch --tags upstream || git fetch --tags origin
+git checkout "$(git tag --sort=-v:refname | head -1)"     # or a release you choose, e.g. v0.4.0
+cd ../..
+bench --site <your-site> migrate                           # repeat for each site with zk_push
+bench restart
+```
+
+Use `git checkout` rather than `git pull`, because an app on a release tag is not on a branch. All
+sites on the bench share the app code, so every site with zk_push needs the migrate.
+
+On frappe_docker, build an image with the new release (as in [Install](#1-add-the-app), with
+`git clone --branch <release>`). Build it from an image that does not already contain zk_push. Set it
+on every service, then:
+
+```bash
+docker compose up -d
+docker compose exec backend bench --site <your-site> migrate
+docker compose restart backend queue-short queue-long scheduler
+```
+
+### Update from the site
+
+System Managers can upgrade from the page **ZK Push Update** once an administrator installs the
+upgrade agent: see [deploy/upgrade-agent](deploy/upgrade-agent/README.md). The agent backs up and
+migrates every site with zk_push, restarts the bench, and goes back to the previous version if
+anything fails. It installs only releases signed with the zk_push release key. It does not work on
+frappe_docker, where the app is part of the image.
+
+## Migrate
+
+Run `bench --site <your-site> migrate` after every update, for each site that has zk_push, then
+`bench restart`. It applies new fields, permissions, indexes and data patches. On frappe_docker,
+prefix it with `docker compose exec backend`.
+
+If a field is missing or a form does not open after an update, run the migrate and restart before
+anything else, then press Ctrl + Shift + R once in the browser to drop cached forms.
+
+## Reinstall
+
+Reinstalling deletes all ZK Push data on the site: devices, punches, device users, logs and
+settings. Employee Checkins, Attendance and each employee's Attendance Device ID stay. To repair an
+install, try [Migrate](#migrate) first.
+
+```bash
+bench --site <your-site> backup --with-files
+bench --site <your-site> uninstall-app zk_push
+bench --site <your-site> install-app zk_push
+bench restart
+```
+
+After the reinstall, each device registers again as disabled. Open it, set *Ignore Punches Before*,
+re-enter its Allowed IP Addresses, and tick **Enabled**. If a device uploads its history again,
+punches that already have a checkin become *Duplicate*, so no checkin is made twice.
+
+## Uninstall
+
+1. Stop the devices first, so they do not keep posting to the site. On each device, turn off
+   **COMM. → Cloud Server Setting** (or point it at another server). Stop any pull agent:
+   `docker compose down` in its folder, or `sudo systemctl disable --now zk-pull`.
+
+2. Remove the app from the site:
+
+   ```bash
+   bench --site <your-site> backup --with-files
+   bench --site <your-site> uninstall-app zk_push
+   ```
+
+   This deletes the ZK Push doctypes and their data, the *One Punch* field on Attendance, and the
+   app's scheduled jobs. Employee Checkins and Attendance stay.
+
+3. Remove the code from the bench, once no site uses it (`remove-app` refuses while a site still has
+   the app), then restart:
+
+   ```bash
+   bench remove-app zk_push
+   bench restart
+   ```
+
+   On frappe_docker, run step 2 with `docker compose exec backend`, then switch every service back to
+   an image without zk_push and run `docker compose up -d`.
+
+4. Clean up the server. Remove the `/iclock/` exception from nginx or Caddy and reload it. If you
+   installed the upgrade agent, remove it as in
+   [deploy/upgrade-agent](deploy/upgrade-agent/README.md#remove).
+
+## Move to another server
+
+1. Install zk_push on the new bench at the same release or newer, and add the
+   [`/iclock/` exception](#2-let-iclock-through-on-plain-http).
+2. Take a backup on the old server (`bench --site <site> backup --with-files`) and restore it on the
+   new one.
+3. Run `bench --site <site> migrate` and `bench restart` on the new server.
+4. Point the devices at the new server. If the domain stays the same, changing DNS is enough.
+   Otherwise change **Server Address** on each device and `SITE_URL` on each pull agent.
+
+Devices resend what did not get through during the move, and the site ignores punches it already has.
+
+## Set up the device
+
+On the terminal, open **Menu → COMM. → Cloud Server Setting**:
 
 | Setting | Value |
 |---|---|
 | Server Mode | ADMS |
 | Enable Domain Name | ON |
 | Server Address | `erp.example.com` |
-| Server Port | `80` (or `443` with HTTPS) |
+| Server Port | `80`, or `443` with HTTPS |
 | HTTPS | ON if available |
 | Enable Proxy Server | OFF |
 
 Make sure **COMM. → Ethernet** has a DNS server. Within a minute the device appears under
-**ZK Device** as *New - Not Enabled*. Open it and, **before** ticking Enabled, set
-*Ignore Punches Before* (the device uploads its whole history on first connect). Then set a
-name and branch and tick **Enabled**.
+**ZK Device** as *New - Not Enabled*. Then on the site:
 
-Finally set a **Comm Key** on the device (COMM. → PC Connection): push mode does not use it,
-and it stops anyone on the LAN from reading or wiping the device over TCP 4370.
+1. Open the device and set **Ignore Punches Before**. Do this before enabling it, because the device
+   uploads its whole history on first connect.
+2. Set **Allowed IP Addresses** (the addresses the device connects from), or tick
+   **Accept from any address**.
+3. Set a name and branch, and tick **Enabled**.
 
-### Devices without Cloud Server Setting (pull mode)
+Finally, set a **Comm Key** on the device (COMM. → PC Connection). Push mode does not use it, and it
+stops anyone on the LAN from reading or wiping the device over TCP 4370.
 
-Some models and firmwares cannot push (COMM. has no *Cloud Server Setting* / ADMS). For these,
-run `tools/pull_from_device.py` on any always-on machine on the device's LAN (PC, Raspberry Pi,
-NAS). Every 2 minutes it reads the log over TCP 4370 (read-only) and posts new punches to
-`/iclock/cdata` exactly as a push device would, so everything else in this README applies.
-The machine needs outbound access to the site; nothing has to reach the device from outside.
+## Map employees
+
+Set **Employee → Attendance Device ID** to the person's user ID on the device. Or open the
+**ZK Unmatched Users** report and click **Map**, which also processes their waiting punches.
+
+The site matches on Attendance Device ID, not the Employee ID, so the two can differ. Device user IDs
+must be unique across all devices, because ERPNext has one Attendance Device ID per employee. For a
+new branch, enrol people in a separate range, such as 2001 and up.
+
+ZK Unmatched Users shows the name typed on the device next to each user ID. Pull agents send the user
+list on every run. A push device sends only punches, so for push devices get the names from
+`backfill_from_device.py` or this CSV export:
 
 ```bash
 pip install pyzk
-ZK_COMM_KEY=1234 python tools/pull_from_device.py 192.168.1.201 https://erp.example.com --since 2026
+ZK_COMM_KEY=1234 python tools/export_device_users.py 192.168.1.201 device_users.csv
 ```
 
-The Comm Key can also be given as `--comm-key 1234`, but then anyone on the machine can read it in
-the process list; the `ZK_COMM_KEY` environment variable keeps it out of there. The same goes for
-`backfill_from_device.py` and `export_device_users.py`.
+### Backfill history from the LAN
 
-`--since` (a year, month or day: `2026`, `2026-03`, `2026-03-15`) means punches before it are never
-sent, on any run; leave it out to send the device's whole log once.
+A device uploads its own history on first connect. To copy a device's log without its push
+connection (for a staging site, or a device not yet pointed at the server), run
+`tools/backfill_from_device.py`. It reads the log over the LAN (read-only) and posts it as the device
+would. The ZK Device must exist and be enabled on the site. Re-running it is safe.
 
-Ready-made packages: `make -C deploy/pull-agent pkg` builds `dist/zk-pull-agent-<version>-amd64.tar.gz`
-(PC/server), `-arm64.tar.gz` (Raspberry Pi) — Docker image + `compose.yaml` + `.env.example` — and
-`-python.zip` (no Docker, e.g. Windows). Each contains `INSTALL.md`; copy one to the office machine.
+```bash
+pip install pyzk
+python tools/backfill_from_device.py 192.168.1.201 https://erp.example.com --dry-run
+python tools/backfill_from_device.py 192.168.1.201 https://erp.example.com --since 2026
+```
 
-On its first run the device appears under **ZK Device** as *New - Not Enabled* (the script
-logs HTTP 403 until then). Set *Ignore Punches Before*, tick **Enabled**, and the next run
-sends the history. The last sent punch time is kept in `tools/zk_pull_<ip>.json`.
+If the device has a Comm Key, set `ZK_COMM_KEY=<n>`. You can pass `--comm-key <n>` instead, but then
+anyone on the machine can read it in the process list.
 
-Differences from push: punches arrive within `--interval` seconds (default 120) instead of
-instantly, the device shows as online only while the script runs, and device commands
-(Reboot, Request Device Info, ...) are not delivered. To keep it running on Linux, install pyzk
-in a virtual environment the service can read (a `pip install` as root is refused on current
-Debian/Ubuntu, and one as your own user is not visible to the service user):
+## Devices that cannot push (pull mode)
+
+Some models have no *Cloud Server Setting* (ADMS) under COMM. For these, run a pull agent on an
+always-on machine on the device's LAN. Every 2 minutes it reads the log over TCP 4370 (read-only) and
+posts new punches to `/iclock/cdata` as a push device would. It needs outbound access to the site;
+nothing has to reach it from outside.
+
+Pick one:
+
+- **Docker or Python package** for a PC, server, Raspberry Pi or Windows machine. Build them with
+  `make -C deploy/pull-agent pkg` (amd64, arm64, and a Python zip). Each contains
+  [INSTALL.md](deploy/pull-agent/INSTALL.md).
+- **ESP32 board** instead of a PC: see [deploy/esp32](deploy/esp32/README.md) and its setup tool.
+- **The script directly**:
+
+  ```bash
+  pip install pyzk
+  ZK_COMM_KEY=1234 python tools/pull_from_device.py 192.168.1.201 https://erp.example.com --since 2026
+  ```
+
+  `--since` takes a year, month or day (`2026`, `2026-03`, `2026-03-15`). Punches before it are never
+  sent. Leave it out to send the whole log once. The last sent punch time is kept in
+  `tools/zk_pull_<ip>.json`. On Windows, run it with `--once` from Task Scheduler every few minutes.
+
+On its first run the device appears under **ZK Device** as *New - Not Enabled*, and the agent logs
+HTTP 403 until you enable it. Set *Ignore Punches Before*, tick **Enabled**, and the next run sends
+the history.
+
+Compared with push, punches arrive every `--interval` seconds (default 120), the device shows online
+only while the agent runs, and device commands are not delivered.
+
+<details>
+<summary>Run the script as a Linux service</summary>
+
+Install pyzk in a virtual environment the service user can read. Current Debian and Ubuntu refuse a
+`pip install` as root, and one as your own user is not visible to the service.
 
 ```bash
 sudo python3 -m venv /opt/zk_push/venv
@@ -244,67 +372,129 @@ WorkingDirectory=/opt/zk_push/tools
 WantedBy=multi-user.target
 ```
 
-On Windows, run it with `--once` from Task Scheduler every few minutes. The Docker and Python
-packages below bundle pyzk, so they skip the venv step.
+Then `sudo systemctl enable --now zk-pull`.
 
-## Map employees
+</details>
 
-Set **Employee → Attendance Device ID** to the person's user ID on the device, or use
-**ZK Unmatched Users → Map**, which does the same and processes their waiting punches.
+## Daily attendance
 
-The report shows the **name typed on the device** next to each user ID, from **ZK Device User**
-(one row per device user). The pull agents (Python and ESP32) send the device's user list on every
-run. A push device only uploads punches (the site asks it for attendance logs only), so for push
-devices the names come from `backfill_from_device.py` (it sends the user list too) or the CSV below.
+ZK Push creates Employee Checkins. HRMS turns them into Attendance, with late entry, early exit and
+working hours. On each **Shift Type**, set:
 
-`tools/export_device_users.py` exports a device's users (ID, name, punch count, last punch) to
-CSV over the LAN to help with matching:
+| Setting | Value |
+|---|---|
+| Enable Auto Attendance | On, with *Process Attendance After* set |
+| Automatically update Last Sync of Checkin | On. HRMS only marks shifts that ended before *Last Sync of Checkin*. Left off, it never moves and HRMS makes no new Attendance |
+| Determine Check-in and Check-out | *Alternating entries* is safer, because a wrong key press does not matter. *Strictly based on Log Type* uses the device keys, with Checkin Log Type *From Device Status* |
 
-```bash
-pip install pyzk
-ZK_COMM_KEY=1234 python tools/export_device_users.py 192.168.1.201 device_users.csv
-```
+Then assign employees to the shift, with a Shift Assignment or a Default Shift on the Employee.
 
-Device user IDs must be **unique across all devices** (ERPNext has one Attendance Device ID per
-employee). For a new branch, enrol people in a separate range, e.g. 2001+.
+### Punches that arrive late
 
-## Backfill history from the LAN
+HRMS marks everyone without checkins **Absent** once a shift is past, whether the punches have
+arrived or not. If punches for that day arrive later (device offline, a re-upload, a backfill), ZK
+Push still creates the checkins, but HRMS skips them and the day stays Absent. To fix such days:
 
-Normally the device uploads its own history on first connect. To copy a device's log into a
-site without using its push connection (e.g. a staging site, or a device that is not yet
-pointed at the server), `tools/backfill_from_device.py` reads the log over the LAN (read-only)
-and posts it to `/iclock/cdata` exactly as the device would. Already received punches are
-ignored, so it is safe to re-run. The ZK Device must exist and be enabled on the site.
+1. Cancel the Absent Attendance for those dates.
+2. Untick *Skip Auto Attendance* on the affected Employee Checkins.
+3. Click **Mark Attendance** on the Shift Type, or wait for the hourly run.
 
-```bash
-pip install pyzk
-python tools/backfill_from_device.py 192.168.1.201 https://erp.example.com --dry-run
-python tools/backfill_from_device.py 192.168.1.201 https://erp.example.com --since 2026
-```
+### One Punch days
 
-If the device has a Comm Key, set `ZK_COMM_KEY=<n>` (or add `--comm-key <n>`).
+HRMS marks a day with only a clock in, or only a clock out, as **Absent**. ZK Push ticks
+**One Punch** on that Attendance and comments *"One punch: no clock out. HR needs to check this
+day."* HR filters the Attendance list on **One Punch = Yes**. If the employee worked, approve an
+**Attendance Request** for the day; it turns Present and the flag clears.
 
-Backfilled punches go through the same checks as pushed ones: with *Discard Instead of Skipping*
-on, punches older than *Ignore Punches Before* are dropped, not stored.
+## ZK Time Card report
 
-## ZK Device settings
+The report shows Attendance like the ZKTeco software's Time Card, one row per day, with totals. Users
+see only the Attendance they may read.
+
+- **Late and Early** count from on or off duty once past the Shift Type's grace period. 08:18 with
+  15 minutes grace is 00:18 late. They never exceed the shift.
+- **OT Time** is time after off duty, counted in full once it reaches *OT Starts After* (default 60
+  minutes). Leaving at 17:45 gives no OT; leaving at 18:18 gives 01:18. Arriving early is not
+  overtime.
+- **Work Time** is the part of the shift attended. **ATT Time** is clock in to clock out.
+  **Actual ATT** is Work Time plus OT Time, the time to pay.
+- **One punch** days show as Present ⚠ with a notice. The missing punch counts as *Missing Punch
+  Counts As* minutes (default 60) of Late or Early, unless an approved Attendance Request covers the
+  day.
+- A Present or Work From Home day with no punches (marked by HR or by an Attendance Request) counts
+  as the whole shift. A Half Day counts as half.
+- On a Half Day with leave, the leave half is neither Late nor Early.
+- With *Count Days Not Marked* (on by default), a working day up to yesterday with no Attendance
+  shows as Absent. Each employee's Holiday List (or the company's) decides their weekly offs.
+- *Show Durations in Minutes* shows 01:18 as 78.
+
+The **Excel Time Card** button downloads the same rows as a print-ready workbook, one sheet per
+employee, landscape on A4 with signature lines.
+
+**Pay estimate.** Select one Employee, a *Monthly Salary* and at most 31 days (one pay month), and
+the totals add a rough estimate of that month's pay. It deducts:
+
+- the GOSI employee share of the *GOSI Wage* (basic plus housing, default the salary), limited to
+  between 1,500 and 45,000. The default share is 9.75% for Saudis registered before 3 July 2024,
+  10.75% for those registered since (rising each July), and 0 for non-Saudis.
+- absent days and Leave Without Pay at salary / 30, half for a Half Day.
+- late and early minutes at one day per *Hours per Day* (default 8), if *Deduct Late / Early* is
+  ticked.
+
+With *Pay OT* ticked, it adds OT at the hourly wage plus 50% of the basic hourly wage (Labor Law,
+Art. 107). It is not a payroll. It leaves out penalties, loans, other deductions, work on holidays and
+Ramadan hours.
+
+## Reference
+
+### How a request is handled
+
+| Device request | What ZK Push does |
+|---|---|
+| `GET /iclock/cdata` (handshake) | Replies with push options (real-time attendance logs only) |
+| `POST /iclock/cdata?table=ATTLOG` | Stores each line as a ZK Punch (Pending), replies `OK: n` |
+| `GET /iclock/getrequest` | Updates device status and hands out the next queued command |
+| `POST /iclock/devicecmd` | Stores the command result |
+| Background job | Turns Pending punches into Employee Checkins |
+
+### Punch status
+
+| Status | Meaning |
+|---|---|
+| Pending | Received, waiting for the background job |
+| Created | Employee Checkin created |
+| Duplicate | A checkin at that time already existed, or the punch came within *Ignore Repeat Punches Within* of another (a double tap) |
+| Unmatched | No employee has this Attendance Device ID yet |
+| Skipped | Older than the device's *Ignore Punches Before* |
+| Error | HRMS rejected the checkin; the punch shows why |
+
+### ZK Device fields
 
 | Field | Notes |
 |---|---|
-| Enabled | Punches are only accepted from enabled devices |
-| Branch | Copied onto each punch, for reporting / multi-location |
-| Ignore Punches Before | Older punches are stored as Skipped (retry them after changing the date) |
-| Discard Instead of Skipping | Drop punches before *Ignore Punches Before* as they arrive instead of storing them. The push equivalent of the pull agent's `--since`; dropped punches can only be recovered from the device |
-| Time Zone | The time zone the device's clock is set to, when it is not the site's nor the one in ZK Push Settings. Punch times are converted when the checkin is made; ZK Punch and *Ignore Punches Before* keep the device's own time |
-| Checkin Log Type | *From Device Status* (default for new devices) sets IN/OUT from the Check-In/Check-Out key pressed on the device. *Leave Blank* lets the Shift Type alternate IN/OUT. Devices that already exist keep their setting |
-| Latitude / Longitude | Only needed if HR Settings → *Allow Geolocation Tracking* is on |
-| Allowed IP Addresses | Addresses or networks (`203.0.113.7, 10.0.0.0/24`) the device connects from; requests from anywhere else are refused and change nothing. A device is enabled only with these, or with *Accept from any address* |
-| Accept from any address | For a device without fixed addresses: anyone who knows its serial number can then send punches for it. Passwords and card numbers are not sent to such a device |
-| Debug Logging | Record every request in ZK Request Log; turn off once working |
+| Enabled | The site accepts punches only from enabled devices |
+| Branch | Copied onto each punch |
+| Ignore Punches Before | Older punches are stored as Skipped. Retry them after changing the date |
+| Discard Instead of Skipping | Drop older punches instead of storing them. You can recover dropped punches only from the device |
+| Time Zone | The device clock's time zone, when it differs from the site's and from ZK Push Settings. Checkin times are converted; the ZK Punch keeps the device's time |
+| Checkin Log Type | *From Device Status* (default) sets IN/OUT from the key pressed. *Leave Blank* lets the Shift Type alternate |
+| Latitude / Longitude | Needed only with HR Settings → *Allow Geolocation Tracking* |
+| Allowed IP Addresses | Addresses or networks the device connects from, such as `203.0.113.7, 10.0.0.0/24`. The site refuses requests from anywhere else |
+| Accept from any address | For a device without fixed addresses. Anyone who knows its serial number can then send punches for it, and the site never sends it passwords or card numbers |
+| Debug Logging | Record every request in ZK Request Log. Turn it off once the device works |
 
-Device actions: *View Punches*, *Unmatched Users*, *Retry Unmatched / Error Punches*,
-*Reset Log Stamp + Re-upload*, and the **Device Commands** menu (push devices only: the device picks
-them up on its next poll; pull mode cannot receive commands):
+### ZK Push Settings
+
+| Field | Notes |
+|---|---|
+| Device Time Zone | The devices' clock time zone, when it differs from the site's. Converts punch times when the checkin is made; existing checkins do not change. A ZK Device can override it |
+| Ignore Repeat Punches Within | Seconds, default 60. A punch this soon after the same employee's last one is a double tap and stored as Duplicate. 0 ignores only the same second |
+
+### Device commands
+
+The **Device Commands** menu on the ZK Device form works for push devices only. The device picks up
+the command on its next poll, and the result appears in ZK Device Command. Not every firmware
+supports every command.
 
 | Command | Sends | Who |
 |---|---|---|
@@ -313,139 +503,50 @@ them up on its next poll; pull mode cannot receive commands):
 | Re-read Options (CHECK) | `CHECK` | HR Manager |
 | Re-upload Punches for Dates | `DATA QUERY ATTLOG StartTime=..\tEndTime=..` | HR Manager |
 | Reboot Device | `REBOOT` | HR Manager |
-| Add / Update User on Device | `DATA UPDATE USERINFO PIN=..\tName=..` (name, admin, card, password) | System Manager |
+| Add / Update User on Device | `DATA UPDATE USERINFO PIN=..\tName=..` | System Manager |
 | Enroll Fingerprint | `ENROLL_FP PIN=..\tFID=..` | System Manager |
 | Delete User from Device | `DATA DELETE USERINFO PIN=..` | System Manager |
 | Open Door | `AC_UNLOCK` (access-control models) | System Manager |
 | Clear Attendance Log | `CLEAR LOG` | System Manager |
 
-The command line is built on the server from checked values (no tabs or line breaks from a form).
-Not every firmware supports every command; the result comes back in ZK Device Command.
-
-## ZK Push Settings
-
-| Field | Notes |
-|---|---|
-| Device Time Zone | The time zone the devices' clocks are set to, when it is not the site's (System Settings). Punch times are converted to the site's time zone when the Employee Checkin is made; checkins already made are not changed. A device can set its own on the ZK Device |
-| Ignore Repeat Punches Within | Seconds (default 60). A punch this soon after another punch of the same employee is a double tap: kept as Duplicate, so a forgotten clock out is still flagged One Punch. 0: only the very same second |
-
-## Daily attendance
-
-ZK Push is the middleware: it receives punches and creates **Employee Checkins**. HRMS does the
-calculation (Attendance, late entry, early exit, working hours). On each **Shift Type**:
-
-| Setting | Value |
-|---|---|
-| Enable Auto Attendance | On, with *Process Attendance After* set |
-| Automatically update Last Sync of Checkin | **On**. HRMS only marks shifts that ended before *Last Sync of Checkin*; punches arrive in real time, so let HRMS move it forward after each shift. Left off, it stays where it was and no new Attendance is made |
-| Determine Check-in and Check-out | *Alternating entries* is the safer choice (a wrong key press does not matter). *Strictly based on Log Type* uses the device keys, with Checkin Log Type *From Device Status* |
-
-Then assign employees to the shift (Shift Assignment, or Default Shift on the Employee).
-
-**Punches that arrive late.** HRMS moves *Last Sync of Checkin* forward by the clock, whether or
-not the punches are in, and marks everyone without checkins **Absent** once the shift is past. If
-punches for that day arrive afterwards (the device or pull agent was offline, a *Re-upload Punches
-for Dates*, a backfill), ZK Push still creates the checkins, but HRMS does not change an Attendance
-it has already made: it only skips those checkins and leaves a comment, and the day stays Absent
-(also on the ZK Time Card). After such a catch-up: cancel the Absent Attendance for those dates,
-untick *Skip Auto Attendance* on the affected Employee Checkins, then click **Mark Attendance** on
-the Shift Type (or wait for the hourly run).
-
-**One Punch.** A day with only a clock in, or only a clock out, is marked **Absent** by HRMS (no
-working hours). ZK Push ticks **One Punch** on that Attendance and comments *"One punch: no clock
-out. HR needs to check this day."* HR filters the Attendance list on **One Punch = Yes** and checks
-each day: if the employee worked, approve an **Attendance Request** for it (the day turns Present
-and the flag clears); otherwise leave it. Days marked before the update are flagged by its migrate.
-
-### ZK Time Card report
-
-Attendance laid out like the ZKTeco software's Time Card, one row per day: day, status, notice,
-on / off duty, clock in / out, Late, Early, **OT Time**, Work Time, ATT Time and **Actual ATT**,
-with totals. Only the Attendance the user may read is shown and counted.
-
-- **Late / Early**: after on duty / before off duty, beyond the Shift Type's grace periods (used
-  when late entry / early exit marking is on), counted from on / off duty: 08:18 with 15 minutes
-  grace is 00:18 late. Never more than the shift.
-- **OT Time**: time after off duty, counted in full once it reaches *OT Starts After* (default
-  60 minutes: leaving at 17:45 gives no OT, at 18:18 gives 01:18; 0 counts every minute).
-  Arriving early is not overtime.
-- **Work Time**: the part of the shift attended. **ATT Time**: clock in to clock out.
-  **Actual ATT** = Work Time + OT Time, the time to pay (minutes inside a grace period are not
-  Late / Early, but are not Work either).
-- **One punch**: HRMS marks the day Absent. The report shows it **Present ⚠** with a notice, the
-  punch taken as clock in or clock out by the time of day, and the missing punch counted as
-  *Missing Punch Counts As* minutes (default 60) Late / Early, off Work. Not charged when the day
-  has an approved Attendance Request. Two punches marked Absent (short hours), a clock out before
-  the clock in, and a worked day without a shift are flagged too.
-- **No punches**: a Present / Work From Home day (marked by HR or approved by an Attendance
-  Request, e.g. a business trip) counts as the whole shift, a Half Day as half.
-- **Half Day with leave**: the leave half is neither Late nor Early; time short of the worked half
-  counts as Early. A Half Day without leave (below the shift's half-day threshold) keeps its
-  Late / Early, like the device software.
-- **Days not marked** (*Count Days Not Marked*, on by default): a working day up to yesterday with
-  no Attendance at all is a row of its own, Absent with a notice, and counted in the pay estimate.
-  HRMS leaves a day unmarked when the employee has no shift, or the day was not processed. Holidays
-  and weekly offs come from each employee's Holiday List (or the company's), so one employee can be
-  off on Friday only and another on Friday and Saturday. Days before joining, after relieving, or
-  before the default shift's *Process Attendance After* are left out.
-- *Show Durations in Minutes* switches 01:18 to 78.
-
-**Excel Time Card.** The button above the report downloads the same rows as a print-ready workbook:
-one sheet per employee with a title block, the columns of the ZKTeco Time Card plus Day, Status,
-Actual ATT and Notice, totals, day counts, the pay estimate (one employee only), and signature
-lines. It prints landscape on A4, one page wide, with the header row repeated on each page.
-
-**Pay estimate.** With one Employee, a *Monthly Salary* and at most 31 days (one pay month, e.g.
-the 17th to the 16th), the totals add a rough estimate of that month's pay:
-
-- GOSI: the employee share (default 9.75%: Saudis registered before 3 July 2024; 10.75% for those
-  registered since, rising each July; 0 for non-Saudis) of the *GOSI Wage* (basic + housing,
-  default the salary), within 1,500 .. 45,000.
-- Absent days and unpaid leave (Leave Without Pay; half for a Half Day) at salary / 30.
-- Late and early minutes at a day / *Hours per Day* (default 8), if *Deduct Late / Early* is
-  ticked (default).
-- OT, if *Pay OT* is ticked: the hourly wage plus 50% of the basic hourly wage (Labor Law,
-  Art. 107).
-
-It is not a payroll: work-regulation penalties, loans and other deductions are not in it, days
-with no Attendance at all are not deducted, and holidays (work on them is not recorded unless the
-Shift Type marks attendance on holidays) and Ramadan hours are not handled.
+The form also has *View Punches*, *Unmatched Users*, *Retry Unmatched / Error Punches* and
+*Reset Log Stamp + Re-upload*.
 
 ## Troubleshooting
 
 | Symptom | Check |
 |---|---|
-| No ZK Device appears | Device DNS / gateway; the nginx `/iclock/` exception; `curl` test above |
-| Device stays *Offline* | Device network; turn on *Debug Logging* and look at ZK Request Log |
-| Punches stay *Pending* | Background workers running? |
-| Punches *Unmatched* | Attendance Device ID missing; use ZK Unmatched Users → Map |
-| Punches *Error* | Open the punch: inactive employee, shift *Strictly based on Log Type* with blank log type, or geolocation tracking without device coordinates. Fix, then Retry |
+| No ZK Device appears | The device's DNS and gateway, the `/iclock/` exception, and the [endpoint check](#3-check-the-endpoint) |
+| Device stays *Offline* | The device's network. Turn on *Debug Logging* and read ZK Request Log |
+| Punches stay *Pending* | Are the background workers running? |
+| Punches *Unmatched* | Set the Attendance Device ID, or use ZK Unmatched Users → Map |
+| Punches *Error* | Open the punch. Common causes are an inactive employee, a shift *Strictly based on Log Type* with a blank log type, or geolocation tracking without device coordinates. Fix it, then click Retry |
+| No new Attendance | Turn on *Automatically update Last Sync of Checkin* on the Shift Type |
+
+## Security
+
+- The site accepts only enabled serial numbers and keeps at most 20 new devices waiting.
+- The serial number is printed on the device, so it is not a secret. That is why a device needs
+  **Allowed IP Addresses**, or **Accept from any address** ticked on purpose, before you can enable
+  it. Employee Checkins show the device's name, not its serial number.
+- Behind a proxy, the proxy must overwrite `X-Forwarded-For`
+  (`proxy_set_header X-Forwarded-For $remote_addr;`), otherwise a client can forge it.
+- The site refuses uploads over 8 MB (413), and the device keeps the data.
+- ZK Request Log masks passwords, card numbers and fingerprint templates. Only System Managers and HR
+  Managers see card numbers on ZK Device User.
+- Commands that change data on the device, open a door, or are typed by hand need System Manager.
+- Over plain HTTP, punch data travels unencrypted and someone could observe and replay the serial
+  number. Use HTTPS when the firmware offers it.
+- Never expose the device itself to the internet (TCP 4370, and the hidden SSH on 3718 some models
+  run). ZK Push does not need it.
 
 ## Development
 
 ```bash
-python -m unittest zk_push.tests.test_protocol              # protocol tests, no Frappe needed
-python -m unittest zk_push.tests.test_time_card             # time card / pay rules, no Frappe needed
-bench --site <test-site> run-tests --app zk_push            # full suite (ERPNext + HRMS, allow_tests)
+python -m unittest zk_push.tests.test_protocol         # protocol tests, no Frappe needed
+python -m unittest zk_push.tests.test_time_card        # time card and pay rules, no Frappe needed
+bench --site <test-site> run-tests --app zk_push       # full suite (needs ERPNext, HRMS, allow_tests)
 ```
-
-## Security notes
-
-- Only enabled serial numbers are accepted; auto-registration is capped at 20 pending devices.
-- The serial number is printed on the device, so it is not a secret: anyone who knows it could post
-  punches. A device is only enabled with **Allowed IP Addresses**, or with **Accept from any address**
-  ticked on purpose (or allow only its addresses for `/iclock` in nginx). Employee Checkins show the
-  device's name, not its serial number. Behind a proxy, the proxy must overwrite
-  `X-Forwarded-For` (`proxy_set_header X-Forwarded-For $remote_addr;`), otherwise it can be forged.
-- Uploads over 8 MB are refused (413) and the device keeps the data.
-- ZK Request Log masks device user passwords, card numbers and fingerprint templates. Card numbers
-  on ZK Device User are visible only to System Managers and HR Managers.
-- Commands that change or delete data on the device, open a door, or are typed by hand require
-  System Manager; HR Managers can send INFO / LOG / CHECK / REBOOT and re-upload a date range.
-- Over plain HTTP, punch data (device user ID + time) is unencrypted and the serial number could
-  be observed and replayed. Prefer HTTPS when the firmware offers it.
-- Never expose the device itself (TCP 4370, and the hidden SSH service some models run on 3718)
-  to the internet; ZK Push does not need it.
 
 ## License
 
