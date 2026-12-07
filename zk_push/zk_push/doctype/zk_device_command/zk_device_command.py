@@ -8,15 +8,16 @@ from frappe import _
 from frappe.model.document import Document
 
 from zk_push import protocol
+from zk_push.roles import is_admin
 
 # What HR Managers may send, plus re-uploading punches for a time range; anything else (changing
-# or deleting data on the device) needs System Manager.
+# or deleting data on the device) needs System Manager or IT.
 SAFE_COMMANDS = ("CHECK", "INFO", "LOG", "REBOOT")
 # Status and the result are only changed by the device exchange (via db.set_value). Read-only in the
 # form is not enforced on the server, so without this a REST update could set a finished REBOOT back
 # to Pending, or rewrite what the device reported.
 LOCKED_FIELDS = ("device", "command", "status", "sent_at", "completed_at", "return_code", "response")
-# Add / Update User carries the device user's password; only System Managers may read those commands.
+# Add / Update User carries the device user's password; only System Managers and IT may read those.
 SECRET_MARKER = "Passwd="
 # A password or card number with a value, in a USERINFO line.
 CREDENTIAL_RE = re.compile(r"(?:^|\s)(?:Passwd|Card)=\S")
@@ -34,8 +35,8 @@ class ZKDeviceCommand(Document):
 		if "\n" in self.command or "\r" in self.command:
 			frappe.throw(_("Command must be a single line."))
 		safe = self.command in SAFE_COMMANDS or protocol.is_reupload_command(self.command)
-		if not safe and "System Manager" not in frappe.get_roles():
-			frappe.throw(_("Only System Managers can send custom commands."))
+		if not safe and not is_admin():
+			frappe.throw(_("Only System Managers and IT can send custom commands."))
 		if CREDENTIAL_RE.search(self.command) and not (
 			frappe.db.get_value("ZK Device", self.device, "allowed_ips") or ""
 		).strip():
@@ -49,19 +50,14 @@ class ZKDeviceCommand(Document):
 		self.status = "Pending"
 
 
-def _system_manager(user=None) -> bool:
-	user = user or frappe.session.user
-	return user == "Administrator" or "System Manager" in frappe.get_roles(user)
-
-
 def get_permission_query_conditions(user=None):
-	if _system_manager(user):
+	if is_admin(user):
 		return ""
 	# A row filter, so a filter on the command (e.g. like '%Passwd=1%') cannot find them either.
 	return f"locate({frappe.db.escape(SECRET_MARKER)}, `tabZK Device Command`.`command`) = 0"
 
 
 def has_permission(doc, ptype=None, user=None):
-	if SECRET_MARKER in (doc.command or "") and not _system_manager(user):
+	if SECRET_MARKER in (doc.command or "") and not is_admin(user):
 		return False
 	return None

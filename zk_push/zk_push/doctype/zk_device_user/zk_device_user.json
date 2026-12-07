@@ -71,7 +71,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-12-07 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "ZK Push",
  "name": "ZK Device User",
@@ -90,12 +90,24 @@
    "export": 1,
    "read": 1,
    "report": 1,
+   "role": "IT"
+  },
+  {
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
    "role": "HR Manager"
   },
   {
    "permlevel": 1,
    "read": 1,
    "role": "System Manager"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "IT"
   },
   {
    "permlevel": 1,

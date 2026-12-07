@@ -19,7 +19,7 @@ const ZK_VERIFY_TYPE = {
 };
 
 // The roles zk_push.api checks for Retry and Map; HR Users can read punches but not change them.
-const ZK_MANAGER_ROLES = ["System Manager", "HR Manager"];
+const ZK_MANAGER_ROLES = ["System Manager", "HR Manager", "IT"];
 
 function zk_reload_later(frm) {
 	const name = frm.doc.name;

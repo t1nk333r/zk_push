@@ -175,7 +175,7 @@ docker compose restart backend queue-short queue-long scheduler
 
 ### Update from the site
 
-System Managers can upgrade from the page **ZK Push Update** once an administrator installs the
+System Managers and IT can upgrade from the page **ZK Push Update** once an administrator installs the
 upgrade agent: see [deploy/upgrade-agent](deploy/upgrade-agent/README.md). The agent backs up and
 migrates every site with zk_push, restarts the bench, and goes back to the previous version if
 anything fails. It installs only releases signed with the zk_push release key. It does not work on
@@ -490,6 +490,20 @@ Ramadan hours.
 | Device Time Zone | The devices' clock time zone, when it differs from the site's. Converts punch times when the checkin is made; existing checkins do not change. A ZK Device can override it |
 | Ignore Repeat Punches Within | Seconds, default 60. A punch this soon after the same employee's last one is a double tap and stored as Duplicate. 0 ignores only the same second |
 
+### Roles
+
+| Role | In the attendance backend |
+|---|---|
+| System Manager | Everything in ZK Push, including device commands that change data on the device, commands carrying device user passwords, and ZK Push Update |
+| HR Manager | Devices, punches, mapping, the safe device commands and the reports; Attendance, checkins, shifts and leave in HRMS |
+| HR User | Reads punches and the ZK Time Card |
+| IT | Both of the first two: what System Manager may do in ZK Push, and what System Manager or HR Manager may do on Employee, Employee Checkin, Attendance, Attendance Request, Employee Attendance Tool, Shift Type, Shift Assignment, Shift Request, Shift Location, Leave Application, Leave Allocation, Leave Type, Leave Period, Holiday List and HR Settings, plus the HRMS attendance and leave reports. Company, Branch, Department, Designation, Employment Type and Employee Grade are read only |
+
+Tick **IT** on a user (User → Roles) to give it to them; the migrate creates the role. Each migrate
+sets IT's rights on those HRMS doctypes again from what System Manager and HR Manager have there, so
+it keeps up when HRMS changes them. Those doctypes then use custom permissions, as after an edit in
+the Role Permission Manager (HRMS already does that for most of them).
+
 ### Device commands
 
 The **Device Commands** menu on the ZK Device form works for push devices only. The device picks up
@@ -503,11 +517,11 @@ supports every command.
 | Re-read Options (CHECK) | `CHECK` | HR Manager |
 | Re-upload Punches for Dates | `DATA QUERY ATTLOG StartTime=..\tEndTime=..` | HR Manager |
 | Reboot Device | `REBOOT` | HR Manager |
-| Add / Update User on Device | `DATA UPDATE USERINFO PIN=..\tName=..` | System Manager |
-| Enroll Fingerprint | `ENROLL_FP PIN=..\tFID=..` | System Manager |
-| Delete User from Device | `DATA DELETE USERINFO PIN=..` | System Manager |
-| Open Door | `AC_UNLOCK` (access-control models) | System Manager |
-| Clear Attendance Log | `CLEAR LOG` | System Manager |
+| Add / Update User on Device | `DATA UPDATE USERINFO PIN=..\tName=..` | System Manager, IT |
+| Enroll Fingerprint | `ENROLL_FP PIN=..\tFID=..` | System Manager, IT |
+| Delete User from Device | `DATA DELETE USERINFO PIN=..` | System Manager, IT |
+| Open Door | `AC_UNLOCK` (access-control models) | System Manager, IT |
+| Clear Attendance Log | `CLEAR LOG` | System Manager, IT |
 
 The form also has *View Punches*, *Unmatched Users*, *Retry Unmatched / Error Punches* and
 *Reset Log Stamp + Re-upload*.
@@ -532,9 +546,10 @@ The form also has *View Punches*, *Unmatched Users*, *Retry Unmatched / Error Pu
 - Behind a proxy, the proxy must overwrite `X-Forwarded-For`
   (`proxy_set_header X-Forwarded-For $remote_addr;`), otherwise a client can forge it.
 - The site refuses uploads over 8 MB (413), and the device keeps the data.
-- ZK Request Log masks passwords, card numbers and fingerprint templates. Only System Managers and HR
-  Managers see card numbers on ZK Device User.
-- Commands that change data on the device, open a door, or are typed by hand need System Manager.
+- ZK Request Log masks passwords, card numbers and fingerprint templates. Only System Managers, HR
+  Managers and IT see card numbers on ZK Device User.
+- Commands that change data on the device, open a door, or are typed by hand need System Manager or
+  IT. Give IT only to people you would make System Manager for attendance.
 - Over plain HTTP, punch data travels unencrypted and someone could observe and replay the serial
   number. Use HTTPS when the firmware offers it.
 - Never expose the device itself to the internet (TCP 4370, and the hidden SSH on 3718 some models

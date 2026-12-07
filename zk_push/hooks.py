@@ -18,14 +18,15 @@ after_migrate = [
 	"zk_push.zk_push.doctype.zk_punch.zk_punch.on_doctype_update",
 	"zk_push.zk_push.doctype.zk_device_user.zk_device_user.on_doctype_update",
 	"zk_push.attendance.setup_fields",
+	"zk_push.roles.setup",
 ]
 
 # Remove the scheduled jobs, which would otherwise keep failing against the dropped tables.
-after_install = "zk_push.attendance.after_install"
+after_install = ["zk_push.attendance.after_install", "zk_push.roles.setup"]
 before_uninstall = "zk_push.install.before_uninstall"
 
-# Commands that set a device user's password are for System Managers only (HR Managers may read
-# the other commands).
+# Commands that set a device user's password are for System Managers and IT only (HR Managers may
+# read the other commands).
 permission_query_conditions = {
 	"ZK Device Command": "zk_push.zk_push.doctype.zk_device_command.zk_device_command.get_permission_query_conditions",
 }

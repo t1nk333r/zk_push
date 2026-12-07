@@ -69,7 +69,7 @@ frappe.ui.form.on("ZK Device", {
 		);
 
 		for (const item of device_commands()) {
-			if (item.admin && !frappe.user.has_role("System Manager")) continue;
+			if (item.admin && !frappe.user.has_role(["System Manager", "IT"])) continue;
 			frm.add_custom_button(item.label, () => run_device_command(frm, item), __("Device Commands"));
 		}
 	},
@@ -162,7 +162,7 @@ frappe.ui.form.on("ZK Device", {
 });
 
 // The common push commands; the server builds the command line from these values
-// (zk_push.protocol.device_command). admin: changes or deletes data on the device, System Manager only.
+// (zk_push.protocol.device_command). admin: changes or deletes data on the device, System Manager or IT only.
 function device_commands() {
 	const pin = { fieldname: "pin", fieldtype: "Data", label: __("Device User ID"), reqd: 1 };
 	return [

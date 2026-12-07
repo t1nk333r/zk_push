@@ -11,7 +11,7 @@ from frappe import _
 from frappe.utils import add_days, add_to_date, cint, get_datetime, now_datetime
 from rq.timeouts import JobTimeoutException
 
-from zk_push import protocol, timezones
+from zk_push import protocol, roles, timezones
 
 JOB_ID = "zk_push:process_pending"
 # Ignore Repeat Punches Within, until ZK Push Settings is saved (same as its default).
@@ -185,9 +185,9 @@ def requeue(
 def map_pin(device: str, pin: str, employee: str, overwrite: bool = False) -> int:
 	"""Set the employee's Attendance Device ID to `pin` and process their waiting punches."""
 	doc = frappe.get_doc("Employee", employee)
-	# A System Manager may lack Employee write permission; anyone else must be allowed to edit this
-	# employee (User Permissions can limit an HR Manager to one company).
-	manager = "System Manager" in frappe.get_roles()
+	# A System Manager or IT may lack Employee write permission; anyone else must be allowed to edit
+	# this employee (User Permissions can limit an HR Manager to one company).
+	manager = roles.is_admin()
 	if not manager:
 		frappe.has_permission("Employee", "write", doc, throw=True)
 

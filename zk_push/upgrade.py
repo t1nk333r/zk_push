@@ -25,6 +25,7 @@ from frappe import _
 from frappe.utils import now
 
 import zk_push
+from zk_push.roles import ADMIN_ROLES
 
 REPO = "t1nk333r/zk_push"
 TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
@@ -85,7 +86,7 @@ def releases():
 
 @frappe.whitelist()
 def get_status(refresh: int | bool = 0) -> dict:
-	frappe.only_for("System Manager")
+	frappe.only_for(ADMIN_ROLES)
 	if int(refresh):
 		frappe.cache.delete_value("zk_push_releases")
 	log = ""
@@ -107,7 +108,7 @@ def get_status(refresh: int | bool = 0) -> dict:
 
 @frappe.whitelist(methods=["POST"])
 def request_upgrade(tag: str) -> dict:
-	frappe.only_for("System Manager")
+	frappe.only_for(ADMIN_ROLES)
 	if not TAG_RE.match(tag or ""):
 		frappe.throw(_("{0} is not a release tag").format(tag))
 	if tag not in {r["tag"] for r in releases()}:

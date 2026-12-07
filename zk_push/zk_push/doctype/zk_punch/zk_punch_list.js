@@ -16,7 +16,7 @@ frappe.listview_settings["ZK Punch"] = {
 	},
 	onload(listview) {
 		// The roles zk_push.api.retry_punches and the Unmatched Users report allow.
-		if (!frappe.user.has_role(["System Manager", "HR Manager"])) return;
+		if (!frappe.user.has_role(["System Manager", "HR Manager", "IT"])) return;
 		listview.page.add_action_item(__("Retry Selected"), () => {
 			const names = listview.get_checked_items(true);
 			frappe.call({

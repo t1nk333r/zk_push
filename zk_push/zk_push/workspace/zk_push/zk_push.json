@@ -109,7 +109,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-25 12:00:00.000000",
+ "modified": "2026-12-07 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "ZK Push",
  "name": "ZK Push",
@@ -127,6 +127,9 @@
   },
   {
    "role": "HR User"
+  },
+  {
+   "role": "IT"
   }
  ],
  "sequence_id": 30.0,
