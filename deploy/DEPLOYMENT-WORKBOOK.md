@@ -1,317 +1,283 @@
-# Deployment workbook: zk_push v0.5.1 and the ESP32 pull agent
+# Deployment workbook: zk_push v0.5.1
 
-Order: **test site first, production only after the test has run cleanly for a day.**
+The NSS rollout: bring both sites to v0.5.1, collect punches from the office device with the ESP32
+board, and switch on HR's pay period lock and manager approval. Every step is done by you; nothing
+here runs by itself. Tick each box as you go.
 
 | | Test | Production |
 |---|---|---|
-| Site | `https://test.nss.sa` | `https://nss.sa` |
-| zk_push today | installed (older version) | **not installed** |
-| What to do | update to v0.5.1, migrate | install v0.5.1 |
+| Site | `https://test.nss.sa` | `https://nss.sa` (also answers as `www.nss.sa`) |
+| zk_push now | installed, older version | installed, older version |
+| Server | the same server and bench for both | |
+| Attendance device | MB20-VL in the office, `192.168.100.56`, TCP 4370 | |
+| Punches reach the site by | the ESP32 board (Part C), or the Python pull agent | |
 
-Every step is done by you; nothing here runs automatically. Tick each box as you go.
+Order: the server update (Part A) covers both sites at once. The board (Part C) and the HR workflow
+(Part D) go to the test site first, and to production after a day without problems.
 
-What v0.3.6 to v0.5.1 add on the site:
-- v0.5.1: the notifications about several justifications (HR's escalation notice, the managers'
-  reminder) open the list of those requests; the employees' reminder opens a new Attendance Request;
-- v0.5.0: the **IT** role (what System Manager and HR Manager may do in the attendance backend) and
-  the **Attendance Period Manager** role; **pay period lock and manager approval** of Attendance
-  Requests (ZK Push Settings, off until switched on: step B7); upgrading from the site is gone: the
-  ZK Push Update page is deleted by the migrate, and an upgrade agent on the server must be removed
-  (README, "Remove the upgrade agent");
-- upgrade agent: installs only releases signed with the zk_push release key (the agent checks the
-  signature, and a release it cannot verify is refused); a failed migrate restores the database of
-  every site it migrated, not only the code; an approved Attendance Request clears the One Punch flag
-  on every day it covers, and cancelling it flags those days again;
-- v0.4.0: **ZK Push Settings** with *Device Time Zone* (and *Time Zone* on each ZK Device) to convert
-  punch times from devices set to another time zone, and *Ignore Repeat Punches Within* (default 60 s:
-  a double tap is a Duplicate, not the clock out); the ZK Time Card counts working days with no
-  Attendance as Absent (*Count Days Not Marked*), weekly offs from each employee's Holiday List; days on
-  half-day leave with one punch are flagged; uploads and new device registrations are rate limited;
-- v0.3.9: a ZK Device needs Allowed IP Addresses or the new **Accept from any address** box before it
-  can be enabled (the migrate ticks the box on devices already enabled without addresses, so they keep
-  working: fill in their addresses when you can); Employee Checkins show the device's name instead of
-  its serial number; a password or card number is only sent to a device with Allowed IP Addresses;
-  approved leave clears One Punch; the agent puts the sites in maintenance mode while it upgrades,
-  refuses older releases unless `ZK_ALLOW_DOWNGRADE=1`, and fetches from bench's `upstream` remote;
-- the upgrade agent from these releases is removed in later ones: do not install it, and if it is on
-  the server, remove it (README, "Remove the upgrade agent");
-- in v0.3.5: upgrade agent hardening (only the sites in `ZK_SITES` may start an upgrade, no release
-  older than v0.3.5, a moved release tag is refused, an interrupted upgrade no longer blocks the page),
-  release notes shown as text, an amended One Punch day is not flagged again, a new install flags the
-  one-punch days already marked;
-- in v0.3.4: **ZK Push Update**, upgrade from the site (System Managers), once an administrator had
-  installed the upgrade agent (both removed in later releases);
-- in v0.3.3: **One Punch** on Attendance: a day with only a clock in or only a clock out is
-  flagged, with a comment, when HRMS marks it, so HR can filter the Attendance list on it and check
-  each day (an approved Attendance Request clears it); days already marked are flagged by the migrate;
-- in v0.3.2: ZK Time Card figures for shifts that start or end at midnight; Half Day without
-  a shift, split shifts and Partially Paid Leave deducted correctly; safer Excel export (at most
-  300 employees per file); device commands expire if the device is offline (door / clear log
-  after 10 minutes, others after a day); HR User no longer reads ZK Device User; device passwords
-  in commands only for System Managers; new indexes; the 16-pass audit fixes;
-- in v0.3.1: checkins get **IN/OUT** from the key pressed on the device (new devices default to
-  *From Device Status*); the **Excel Time Card** button on ZK Time Card (one print-ready sheet per
-  employee); **Allowed IP Addresses** on ZK Device; uploads over 8 MB refused; passwords, card
-  numbers and fingerprint data masked in ZK Request Log; card numbers only for System / HR
-  Managers; the audit fixes; step **B6** so HRMS keeps making Attendance;
-- in v0.3.0: the **ZK Time Card** report (Attendance like the ZKTeco Time Card, with Late,
-  Early, OT, Actual ATT, one-punch days flagged and an optional monthly pay estimate), linked from
-  the ZK Push workspace; the common device commands in the ZK Device form's **Device Commands**
-  menu (upload / re-upload punches for dates, and for System Managers: users, fingerprints, open
-  door, clear log; push devices only);
-- from v0.2.0: the **ZK Device User** doctype (names typed on the device, shown in **ZK Unmatched
-  Users** and its *Map* dialog), an index on ZK Device Command, and the audit fixes.
-
-A `bench migrate` is required (permission changes and new indexes; from v0.3.0 also a new ZK
-Device field).
-
-**One bench for both sites.** If test.nss.sa and nss.sa run on the same bench, they share
-`apps/zk_push`: updating it changes the code for both, and a restart restarts both. `migrate` is
-per site. While zk_push is not installed on nss.sa, nss.sa never loads it, so Part B does not
-touch production beyond the few seconds of the restart (B3).
+The commands are for the bench at `/home/nss/frappe-bench`, run as the bench user `nss`, with the
+site folders `test.nss.sa` and `nss.sa` (check with `ls sites` in A1). Change them if yours differ.
+On frappe_docker, run the `bench` commands as `docker compose exec backend bench …` in the folder of
+the site's `compose.yaml`.
 
 ---
 
-## Part A: once, on the laptop used for flashing
+## Part A: update the server to v0.5.1
 
-- [ ] **A1. Serial port access.** Your user must be in the `uucp` group (Arch / Omarchy) to flash:
-  ```bash
-  sudo usermod -aG uucp $USER
-  ```
-  Log out and back in. Check with `groups`: it must list `uucp`.
-- [ ] **A2. PlatformIO.** `pio --version` should print `PlatformIO Core, version 6.2.0`. If not:
-  ```bash
-  uv tool install platformio==6.2.0
-  ```
-- [ ] **A3. Code at the release.**
-  ```bash
-  cd ~/Projects/zk_push
-  git fetch --tags && git checkout v0.5.1
-  ```
-- [ ] **A4. `config.h` exists.** `deploy/esp32/firmware/include/config.h` holds the Wi-Fi password
-  and is git-ignored (never commit it). If it is missing:
-  ```bash
-  cp deploy/esp32/firmware/include/config.example.h deploy/esp32/firmware/include/config.h
-  ```
-  and fill in `WIFI_SSID`, `WIFI_PASSWORD`, `DEVICE_HOST`, `DEVICE_COMM_KEY`. These end up in the
-  board's flash in plain text (anyone with the board and a USB cable can read them), so give it its
-  own or a guest Wi-Fi network and mount it where people cannot reach it.
-- [ ] **A5. Root certificates.** Both sites use Let's Encrypt (chain `YE1 ← Root YE ← ISRG Root X2`).
-  `SITE_ROOT_CA` in `config.h` must contain **ISRG Root X1, ISRG Root X2, Root YE and Root YR**
-  (four `BEGIN CERTIFICATE` blocks):
-  ```bash
-  grep -c "BEGIN CERTIFICATE" deploy/esp32/firmware/include/config.h    # expect 4
-  ```
-  If not: X1 and X2 are in `/etc/ca-certificates/extracted/cadir/`, Root YE and YR at
-  https://letsencrypt.org/certificates/ (`root-ye.pem`, `root-yr.pem`). The same four work for
-  both sites.
+Both sites share `apps/zk_push`: checking out v0.5.1 changes the code of both at once, so migrate
+**both** sites straight after (A5). A site running the new code on an old database fails on the new
+fields. Do it at a quiet time: the restart takes every site offline for a few seconds; devices and
+the board resend what did not get through.
 
----
-
-## Part B: update zk_push on test.nss.sa
-
-Use the commands for the way the site is hosted. In the Docker commands, run them in the
-directory of the site's `compose.yaml`.
-
-- [ ] **B1. Backup.**
-  - Bench: `bench --site test.nss.sa backup --with-files`
-  - Docker: `docker compose exec backend bench --site test.nss.sa backup --with-files`
-- [ ] **B2. Get v0.5.1.**
-  - Bench:
-    ```bash
-    cd ~/frappe-bench/apps/zk_push && (git fetch --tags upstream || git fetch --tags origin) && git checkout v0.5.1 && cd ../..
-    ```
-    (Works from an older tag too; `git pull` does not, as a checked-out tag is not a branch.)
-  - Docker (layer the app onto the image the site uses now; replace `IMAGE` with it, e.g. `erp-nss-hrms:v15`):
-    ```bash
-    git clone --branch v0.5.1 https://github.com/t1nk333r/zk_push && cd zk_push
-    docker build -f deploy/Containerfile --build-arg BASE_IMAGE=IMAGE -t IMAGE-zkpush-0.5.1 .
-    ```
-    If the current image already contains an older zk_push, build from the image *without* it
-    (the one in `apps.json` / your base build), or add zk_push v0.5.1 to `apps.json` and rebuild.
-    Then set `IMAGE-zkpush-0.5.1` as the image of **every** service and `docker compose up -d`.
-- [ ] **B3. Migrate and restart.**
-  - Bench: `bench --site test.nss.sa migrate`, then restart the web server and workers:
-    ```bash
-    sudo supervisorctl status                     # group names, usually frappe-bench-web / -workers
-    sudo supervisorctl restart frappe-bench-web:
-    sudo supervisorctl restart frappe-bench-workers:
-    ```
-    The web restart takes every site on the bench offline for a few seconds (do it at a quiet
-    time); devices resend what did not get through. Workers finish their current job first.
-  - Docker: `docker compose exec backend bench --site test.nss.sa migrate`, then
-    `docker compose restart backend queue-short queue-long scheduler`
-  A restart is required: the web server keeps running the old code until then.
-- [ ] **B4. Check the endpoint.**
+- [ ] **A1. See what runs now.**
   ```bash
-  curl -s -w "  HTTP %{http_code}\n" https://test.nss.sa/iclock/cdata
+  cd ~/frappe-bench
+  git -C apps/zk_push describe --tags          # the version on disk
+  git -C apps/zk_push remote -v                # the remote name: upstream (bench) or origin
+  ls sites                                     # the site folder names
+  bench --site test.nss.sa list-apps
+  bench --site nss.sa list-apps
   ```
-  Expect `ERROR: invalid SN  HTTP 400` (zk_push answering). `404` = the app is not active on the site.
-- [ ] **B5. Check the desk.** Log in, search **ZK Device User**: the list opens (empty). Press
-  **Ctrl + Shift + R** once so the browser drops its cached forms. Search **ZK Time Card**: the
-  report opens (rows appear for employees with Attendance this month). If the **ZK Push**
-  workspace has no *ZK Time Card* link (someone edited the workspace on this site), either add
-  the link in the workspace editor, or run
-  `bench --site test.nss.sa --force reload-doc zk_push workspace zk_push` (Docker: prefix with
-  `docker compose exec backend`). `--force` is needed (without it nothing happens) and it replaces
-  the site's own edits to that workspace.
-- [ ] **B6. Let HRMS calculate.** Open each **Shift Type** used by staff and tick **Enable Auto
-  Attendance** (with *Process Attendance After*) and **Automatically update Last Sync of
-  Checkin**. Without the second one HRMS never marks new days: zk_push delivers the checkins, HRMS
-  makes the Attendance after each shift ends. Keep *Determine Check-in and Check-out* on
-  *Alternating entries*. HRMS marks a day **Absent** once its shift is past, even if the punches
-  have not arrived yet (device offline, a re-upload or backfill later); punches that come after
-  that do not change it. Then cancel that Absent Attendance, untick *Skip Auto Attendance* on those
-  Employee Checkins and click **Mark Attendance** on the Shift Type (README, "Punches that arrive
-  late").
-- [ ] **B7. Roles, approval and the pay period lock** (when HR is ready; nothing changes before).
-  - Give the roles (User → Roles, or from the shell:
-    `bench --site <site> execute frappe.utils.user.add_role --args '["user@example.com", "Attendance Period Manager"]'`):
-    **Attendance Period Manager** to the HR staff who decide justifications after the lock, **IT** to
-    the IT staff.
-  - Every employee who sends justifications needs a user (Employee → **User ID**), and **Reports
-    To** set; their managers need the Employee role.
-  - **ZK Push Settings → Attendance Period Lock**: Period End Day 16, Lock After 2, tick **Manager
-    Approval for Attendance Requests** and **Lock Closed Periods**. Within the hour the last finished
-    period locks (README, "Pay period lock and manager approval").
+- [ ] **A2. Back up both sites.**
+  ```bash
+  bench --site test.nss.sa backup --with-files
+  bench --site nss.sa backup --with-files
+  ```
+- [ ] **A3. Remove the old upgrade agent**, if it was ever installed (zk_push no longer upgrades from
+  the site; the agent still runs every minute with a sudo rule):
+  ```bash
+  sudo -u nss crontab -l | grep zk-push-upgrade     # nothing printed: skip the rest of A3
+  (sudo -u nss crontab -l | grep -v zk-push-upgrade.sh) | sudo -u nss crontab -
+  sudo rm -f /etc/sudoers.d/zk-push-upgrade /home/nss/zk-push-upgrade.sh /home/nss/zk-push-release-signers
+  rm -f ~/frappe-bench/sites/.zk_push_upgrade_agent ~/frappe-bench/sites/.zk_push_upgrade.needs_attention
+  ```
+- [ ] **A4. Get v0.5.1.** A release is a tag, not a branch (`git branch -a` never shows it), so
+  fetch it by name. Use the remote name from A1.
+  ```bash
+  cd apps/zk_push
+  git fetch --depth 1 upstream tag v0.5.1
+  git checkout v0.5.1                          # "detached HEAD" is normal for a tag
+  cd ../..
+  ```
+  Docker instead: build an image with the release from the image the sites use now (without an
+  older zk_push in it), set it on **every** service, then `docker compose up -d`:
+  ```bash
+  git clone --depth 1 --branch v0.5.1 https://github.com/t1nk333r/zk_push && cd zk_push
+  docker build -f deploy/Containerfile --build-arg BASE_IMAGE=IMAGE -t IMAGE-zkpush-0.5.1 .
+  ```
+- [ ] **A5. Migrate both sites, then restart.**
+  ```bash
+  bench --site test.nss.sa migrate
+  bench --site nss.sa migrate
+  sudo supervisorctl restart frappe-bench-web: frappe-bench-workers:     # or: bench restart
+  ```
+  Docker: the two migrates, then `docker compose restart backend queue-short queue-long scheduler`.
+- [ ] **A6. Keep `bench update` away from zk_push** (once):
+  ```bash
+  bench exclude-app zk_push
+  ```
+  `bench update` fails on an app checked out at a tag, after it has already put every site in
+  maintenance mode. Excluded, it updates the other apps and leaves zk_push to these steps.
+- [ ] **A7. Check.**
+  ```bash
+  bench --site test.nss.sa list-apps           # zk_push 0.5.1
+  bench --site nss.sa list-apps                # zk_push 0.5.1
+  curl -s -w "  HTTP %{http_code}\n" https://test.nss.sa/iclock/cdata    # ERROR: invalid SN  HTTP 400
+  curl -s -w "  HTTP %{http_code}\n" https://nss.sa/iclock/cdata
+  ```
+  `list-apps` shows what the last finished migrate recorded: an old version there means the migrate
+  did not run or failed. A `404` from `curl` means zk_push is not active on that site.
+- [ ] **A8. Check the desk** on each site. Press **Ctrl + Shift + R** once so the browser drops its
+  cached forms. **ZK Push Settings** has an *Attendance Period Lock* section (still off); **ZK Time
+  Card** opens; **ZK Push Update** is gone.
+
+If every site shows **503 *Updating*** after an update, an update stopped halfway and left
+maintenance mode on. Find where it is set and clear it, then finish the update (A5):
+
+```bash
+grep -H maintenance_mode sites/*.json sites/*/site_config.json
+bench set-config -g maintenance_mode 0 && bench set-config -g pause_scheduler 0             # whole bench
+bench --site nss.sa set-maintenance-mode off && bench --site nss.sa scheduler resume        # one site
+```
 
 ---
 
-## Part C: ESP32 → test.nss.sa
+## Part B: site settings that decide whether punches become Attendance
 
-- [ ] **C1. One agent per device.** The attendance device serves one connection at a time. Stop
-  anything else reading it: the Python pull agent (`docker compose down` in its folder, or its
-  systemd timer / Task Scheduler job) and the local trial:
-  ```bash
-  # local trial clean-up (if you did it)
-  sudo ufw delete allow from 192.168.100.0/24 to any port 8096 proto tcp
-  # and stop the socat window with Ctrl + C
-  ```
-- [ ] **C2. Point the firmware at the test site.** In `deploy/esp32/firmware/include/config.h`:
-  ```c
-  #define SITE_URL "https://test.nss.sa"
-  #define SINCE_YEAR 2026      // first punch date to send; older punches are never sent
-  #define SINCE_MONTH 1
-  #define SINCE_DAY 1
-  ```
-- [ ] **C3. Plug in the board** (USB data cable). Find its port:
-  ```bash
-  pio device list          # e.g. /dev/ttyUSB0 (CH340)
-  ```
-- [ ] **C4. Erase, then flash.** The board keeps its upload position in flash, and a normal flash
-  does not clear it: without the erase the new site would only get punches made from now on.
-  ```bash
-  cd ~/Projects/zk_push/deploy/esp32/firmware
-  pio run -e esp32dev -t erase  --upload-port /dev/ttyUSB0
-  pio run -e esp32dev -t upload --upload-port /dev/ttyUSB0
-  ```
-  Expect `[SUCCESS]` for both. If it hangs on `Connecting...`, hold the **BOOT** button until
-  writing starts.
-- [ ] **C5. Watch the first run.**
-  ```bash
-  pio device monitor -p /dev/ttyUSB0 -b 115200        # Ctrl + C to quit
-  ```
-  Press the board's **EN** (reset) button to see it from the start. Healthy:
-  ```
-  zk pull agent: device 192.168.100.56 -> https://test.nss.sa every 120s
-  wifi: connected, IP 192.168.100.x
-  sync: sent the list of 27 user(s)
-  sync: sent 100 punch(es)        (repeats during the first upload)
-  ```
-  A run with nothing new prints nothing. Problems:
+Once per site (test first). Without these, punches arrive but checkins fail or no Attendance is made.
 
-  | Line | Meaning / fix |
+- [ ] **B1. Shift Types.** On each **Shift Type** staff use:
+  - **Enable Auto Attendance** ✓, with *Process Attendance After* set;
+  - **Automatically update Last Sync of Checkin** ✓. HRMS only marks shifts that ended before *Last
+    Sync of Checkin*. Never type a date into that field by hand: HRMS then marks days before the
+    shift is over, and a clock out that arrives later is left out of the day;
+  - *Determine Check-in and Check-out*: **Alternating entries** (a wrong key press does not matter).
+
+  Then assign the shift to everyone (Shift Assignment, or Default Shift on the Employee).
+- [ ] **B2. Geolocation.** If **HR Settings → Allow Geolocation Tracking** is on, HRMS refuses every
+  checkin without coordinates ("Latitude and longitude values are required"). Either untick it, or
+  put the office's coordinates on the ZK Device (Part C5): Najiz Center, Al Malqa: **Latitude
+  24.809812, Longitude 46.620188**.
+- [ ] **B3. Map employees.** Set **Employee → Attendance Device ID** to each person's user ID on the
+  device, or use **ZK Unmatched Users → Map** once they have punched. Punches of unmapped users wait
+  as *Unmatched* and go through as soon as the ID is set.
+
+---
+
+## Part C: the ESP32 board, test site first
+
+The board reads the office device over the LAN and sends new punches to the site every 2 minutes.
+It is set up with the **ESP32 setup tool** (no PlatformIO, no `config.h`).
+
+- [ ] **C1. One reader per device.** The device serves one connection at a time. Stop anything else
+  reading it: the Python pull agent (`docker compose down` in its folder, or
+  `systemctl disable --now zk-pull`, or `systemctl --user disable --now zk-pull-local` on the laptop
+  used for testing), ZKTime software.
+- [ ] **C2. Get the setup tool**: `zk-agent-setup-linux.zip` or `-windows.zip` from the release
+  [esp32-setup-3](https://github.com/t1nk333r/zk_push/releases/tag/esp32-setup-3) (or the copy
+  attached to v0.5.1). Unzip; keep `zk-agent.bin` next to the app.
+  - Linux: `chmod +x zk-agent-setup`; your user must be in `uucp` (Arch) or `dialout` (Debian/Ubuntu),
+    then log out and in.
+  - Windows: SmartScreen warns (unsigned app): More info → Run anyway. No port for the board: install
+    the CP210x or CH340 driver; the tool says which.
+- [ ] **C3. Fill in the form**, with the board plugged in by a USB **data** cable:
+
+  | Field | Value |
   |---|---|
-  | `wifi: not connected` | wrong SSID/password, or a 5 GHz-only network |
-  | `cannot reach the device (TCP 4370)` | board not on the device's LAN, device off, or another agent is connected |
-  | `device did not answer in time` | usually another agent connected to the device (C1) |
-  | `device refused the connection` | wrong `DEVICE_COMM_KEY` |
-  | `the site answered 403 (is the ZK Device enabled?)` | expected on first contact: do C6 |
-  | `the site answered 404 (is zk_push installed ...)` | Part B not done on this site |
-  | `the site answered -1 (not reachable)` | no internet, or a TLS problem: re-check A5 |
-  | `HTTP 200 but not the site's OK` | wrong `SITE_URL` or a captive portal |
+  | Site address | `https://test.nss.sa`, then **Get certificate** (it takes the four Let's Encrypt roots) |
+  | Wi-Fi | the office's **2.4 GHz** network (5 GHz-only networks do not work); the password is filled in if this computer has it saved |
+  | Device IP / Port | `192.168.100.56` / `4370` |
+  | Comm Key | the device's (Menu → COMM. → PC Connection); 0 if none |
+  | Send punches from | the first punch date the site should get; older punches are never sent |
 
-- [ ] **C6. Enable the device on the site.** On first contact the site registers the device as
-  *disabled* (the board logs 403). In the desk: **ZK Device** → the new device (named after its
-  serial number) →
-  - **Ignore Punches Before**: the first date you want imported (or leave empty to take
-    everything from the firmware's `SINCE` date on),
-  - **Enabled** ✓ → Save.
-  The next run (within 2 minutes) uploads.
-- [ ] **C7. Verify.**
+  Then **Install firmware + settings**. If it hangs on `Connecting...`, hold the board's **BOOT**
+  button until writing starts. The board restarts and its log follows:
+
+  ```
+  board: settings: from the setup tool
+  board: wifi: connected, IP 192.168.100.x
+  board: the site answered 403 (is the ZK Device enabled?)      (first contact: do C4)
+  ```
+
+  | Log line | Meaning / fix |
+  |---|---|
+  | `wifi: not connected` | wrong Wi-Fi name or password, or a 5 GHz-only network |
+  | `cannot reach the device (TCP 4370)` | board not on the device's LAN, device off, or another reader connected (C1) |
+  | `device did not answer in time` | usually another reader connected (C1) |
+  | `device refused the connection` | wrong Comm Key |
+  | `the site answered 403 (is the ZK Device enabled?)` | expected on first contact: C4 |
+  | `the site answered 404 (is zk_push installed ...)` | Part A not done on this site |
+  | `the site answered -1 (not reachable)` | no internet, or the certificates: Get certificate again and **Write settings only** |
+  | `HTTP 200 but not the site's OK` | wrong site address, or a captive portal on the Wi-Fi |
+
+- [ ] **C4. Enable the device on the site.** On first contact the site registers it as *disabled*.
+  In the desk, **ZK Device** → the new device (named after its serial number):
+  - **Ignore Punches Before**: the first date to import (a second guard after *Send punches from*);
+  - **Allowed IP Addresses**: the office's public address, shown as *Last IP* on the form (or tick
+    **Accept from any address**; the site refuses to enable a device without one of the two);
+  - **Checkin Log Type**: *From Device Status* sets IN / OUT from the key pressed; *Leave Blank*
+    lets the Shift Type alternate;
+  - **Latitude / Longitude**: only if geolocation tracking is on (B2);
+  - a name and branch; **Enabled** ✓ → Save.
+
+  The next run (within 2 minutes) sends the user list and the punches.
+- [ ] **C5. Check.**
   - ZK Device form: **Online**, *last seen* under 2 minutes ago, counts rising.
-  - **ZK Device User**: one row per device user, with names.
-  - **ZK Unmatched Users**: the *Name on Device* column is filled.
-  - **Live punch**: punch on the device; within 2 minutes it is in **ZK Punch** (Created if that
-    device user is mapped to an employee, else Unmatched).
-- [ ] **C8. Soak for a day.** Leave it running 24 hours, then check the device stays **Online**
-  and today's punches all arrived. Put the board where Wi-Fi is strong: weak signal shows as
-  long gaps in *last seen*.
+  - **ZK Device User**: one row per device user, with the names typed on the device.
+  - **Live punch**: punch on the device; within 2 minutes it is a **ZK Punch**, *Created* (an Employee
+    Checkin) if that user is mapped, *Unmatched* if not, *Error* with the reason otherwise.
+- [ ] **C6. Soak for a day.** The device stays **Online** and the day's punches all arrive. Weak
+  Wi-Fi shows as long gaps in *last seen*: move the board closer to the access point.
+- [ ] **C7. Move the board to production.** In the setup tool: Site address `https://nss.sa`, **Get
+  certificate**, *Send punches from* the go-live date, **Write settings only**. The board starts over
+  for the new site by itself (no erase needed). Then C4 and C5 on nss.sa, with *Ignore Punches
+  Before* on the go-live date.
+- [ ] **C8. Close the test side.** On test.nss.sa untick **Enabled** on the ZK Device, so nothing
+  else can post as this device there.
 
 ---
 
-## Part D: production, nss.sa
+## Part D: HR's pay period lock and manager approval, test site first
 
-- [ ] **D1. Backup.** As B1, with `--site nss.sa`.
-- [ ] **D2. Install the app** (first time on this site).
-  - Bench:
-    ```bash
-    cd ~/frappe-bench
-    bench get-app --branch v0.5.1 https://github.com/t1nk333r/zk_push    # skip if apps/zk_push exists (one bench: it does, from Part B)
-    bench --site nss.sa install-app zk_push
-    bench restart
-    ```
-  - Docker: the image from B2 (or rebuild for this server the same way), every service on it,
-    `docker compose up -d`, then
-    `docker compose exec backend bench --site nss.sa install-app zk_push` and restart as in B3.
-- [ ] **D3. Check the endpoint**: as B4 with `https://nss.sa` → `ERROR: invalid SN  HTTP 400`.
-- [ ] **D4. Map employees first.** With the user names from the test site as a guide (or
-  `tools/export_device_users.py`), set **Employee → Attendance Device ID** for each person. Done
-  before go-live, punches become checkins straight away instead of waiting as Unmatched (they are
-  still processed later if you map afterwards).
-- [ ] **D5. Point the board at production** (`config.h`):
-  ```c
-  #define SITE_URL "https://nss.sa"
-  #define SINCE_YEAR 2026      // go-live date: punches before it are never sent
-  #define SINCE_MONTH 12
-  #define SINCE_DAY 1
+What HR asked for: justifications (Attendance Requests) go to the employee's manager; the pay period
+(17th to 16th) locks at midnight two days after the 16th; what the manager has not decided by then
+goes to HR; the time card of a closed period is frozen; employees and managers are reminded on the
+16th. Nothing changes until D3.
+
+- [ ] **D1. Users and managers.** Every employee who sends justifications needs a user (Employee →
+  **User ID**) and **Reports To** set. Managers need the **Employee** role. An employee without a
+  manager with a user goes straight to HR.
+- [ ] **D2. Roles** (User → Roles, or from the shell):
+  ```bash
+  bench --site nss.sa execute frappe.utils.user.add_role --args '["ahmed@example.com", "Attendance Period Manager"]'
   ```
-- [ ] **D6. Erase and flash**: exactly C3–C5. The erase matters here: it resets the upload position
-  that points at the end of what the test site received.
-- [ ] **D7. Enable on nss.sa**: as C6. Set **Ignore Punches Before** to the go-live date as a second
-  guard, and the **Log Type** mode you want.
-- [ ] **D8. Verify**: as C7, on nss.sa.
-- [ ] **D9. Close the test side.** On test.nss.sa untick **Enabled** on the ZK Device, so nothing
-  else can post as this device there.
+  - **Attendance Period Manager**: the HR staff who decide justifications after the lock and may
+    close or reopen a period (Ahmed Naeem).
+  - **IT**: the IT staff; what System Manager and HR Manager may do in the attendance backend.
+
+  The user logs out and in to pick up a new role.
+- [ ] **D3. Switch it on.** **ZK Push Settings → Attendance Period Lock**: *Period End Day* 16, *Lock
+  After* 2, tick **Manager Approval for Attendance Requests** and **Lock Closed Periods** → Save.
+  Within the hour the last finished period locks (its justifications are frozen and its time cards
+  saved).
+- [ ] **D4. Walk through it once** on the test site with three people: an employee, their manager,
+  and an Attendance Period Manager.
+  1. Employee: new **Attendance Request** for a working day in the open period → Save (the
+     *Approver* is their manager) → **Actions → Send for Approval** → *Pending Manager*.
+  2. Manager: the bell shows "… asks you to approve a justification" → open it → **Actions →
+     Approve**. The request is *Approved* and the day's Attendance is corrected.
+  3. Employee: a request for a day in a closed period is refused ("Period Closed").
+  4. Attendance Period Manager: **ZK Push Settings → Change Locked Through** shows the lock; a
+     request in *Pending HR* offers Approve / Reject.
+
+  Then the same on production (D1 to D3).
+
+The monthly rhythm once it is on:
+
+| When | What happens |
+|---|---|
+| Any day | Employees send justifications; managers approve or reject them from the bell |
+| 16th, 09:00 | Employees with One Punch or Absent days not yet justified, and managers with requests waiting, get a notification |
+| 18th, first hour after midnight | The 17th–16th period locks (the hourly job): undecided requests go to **Pending HR** (HR is notified and the notice opens the list), and each employee's time card is saved |
+| After the lock | Only HR Manager, Attendance Period Manager, IT and System Manager can change requests of that period. A request HR approves updates the saved time card |
+| Exceptions | **Change Locked Through** (a period end: the 16th) reopens or closes periods by hand. Reopening deletes the saved time cards after it; the next close saves them again |
 
 ---
 
 ## Part E: rollback
 
 - **Stop uploads at once:** untick **Enabled** on the ZK Device. The board gets 403 and keeps
-  retrying; nothing is lost (punches stay on the attendance device and are sent once re-enabled).
-- **Move the board back:** set the previous `SITE_URL`, erase + flash (C4). The site ignores
-  punches it already has.
-- **Undo the site update:** restore the B1/D1 backup
-  (`bench --site <site> restore <database.sql.gz> --with-public-files ... --with-private-files ...`),
-  then put the previous app version back and restart.
+  retrying; nothing is lost (punches stay on the device and are sent once it is enabled again).
+- **Turn off the HR workflow:** untick **Lock Closed Periods** and **Manager Approval** in ZK Push
+  Settings. Requests keep their state; without the workflow HR submits them as before.
+- **Move the board back:** the previous site address in the setup tool, **Write settings only**. The
+  site ignores punches it already has.
+- **Undo the update:** restore the A2 backups
+  (`bench --site <site> restore <database.sql.gz> --with-public-files … --with-private-files …`),
+  check out the previous tag in `apps/zk_push`, and restart.
 
 ## Part F: daily operation
 
-- New employee: enrol on the device, then set their **Attendance Device ID**, or use
-  **ZK Unmatched Users → Map** once they have punched (the board sends new user names within the
-  hour, at once if the user count changed).
-- Board unplugged or power cut: nothing is lost; it continues where it stopped.
-- Device log cleared or replaced: the board notices and resends from its `SINCE` date; the site
+- **New employee:** enrol on the device, then set their **Attendance Device ID**, or use **ZK
+  Unmatched Users → Map** once they have punched. For the HR workflow also their **User ID** and
+  **Reports To** (D1).
+- **Punches that arrive late** (board offline, a re-upload): HRMS has already marked the day (Absent,
+  or Present without a clock out) and does not change it. Cancel that Attendance, untick *Skip Auto
+  Attendance* on the day's checkins, and click **Mark Attendance** on the Shift Type.
+- **Board unplugged or power cut:** nothing is lost; it continues where it stopped.
+- **Device log cleared or replaced:** the board notices and resends from *Send punches from*; the site
   ignores what it already has.
-- Changing Wi-Fi, site or a later `SINCE`: edit `config.h`, flash (C4: erase only when moving to
-  another site).
-- Moving `SINCE` **earlier** (to send older punches): edit `config.h`, then erase + flash (C4).
-  Without the erase the board resumes where it stopped, past the older punches, and never sends
-  them. The site ignores the punches it already has.
+- **New Wi-Fi password or device IP:** fill in the setup tool, **Write settings only**.
+- **Send older punches again:** an earlier *Send punches from*, tick **Send all punches again**,
+  **Write settings only**.
+- **Next zk_push release:** Part A with the new tag (the README's Update section has the same steps).
 
-## Security note
+## Security
 
-The device serial number is the only thing the site checks: anyone who knows it can post punches
-as this device. Keep it out of public places (tickets, chats, this repository) and keep the
-ZK Device disabled on any site the board does not use (D9).
+- The device serial number is the only thing the site checks: anyone who knows it can post punches
+  as this device. Keep it out of tickets, chats and this repository; keep **Allowed IP Addresses** set
+  and the ZK Device disabled on any site the board does not use (C8).
+- The board keeps the Wi-Fi password and Comm Key in its flash in plain text: give it its own or a
+  guest Wi-Fi network and mount it where people cannot reach it.
+- **IT** and **Attendance Period Manager** can change closed periods; give them only to people you
+  would trust with that.
