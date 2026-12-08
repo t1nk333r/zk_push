@@ -32,7 +32,7 @@ From source instead (Python 3.13+ with tkinter): `pip install -r requirements.tx
 
    ```
    board: settings: from the setup tool
-   board: wifi: connected, IP 192.168.100.77
+   board: wifi: connected, IP 192.168.1.77
    board: sync: sent 7 punch(es)
    ```
 

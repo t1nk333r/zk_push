@@ -12,7 +12,7 @@
 #define WIFI_PASSWORD "secret"
 
 // Attendance device on the LAN (Menu -> COMM. -> Ethernet), and its Comm Key (0 if none).
-#define DEVICE_HOST "192.168.100.56"
+#define DEVICE_HOST "192.168.1.201"
 #define DEVICE_PORT 4370
 #define DEVICE_COMM_KEY 0
 

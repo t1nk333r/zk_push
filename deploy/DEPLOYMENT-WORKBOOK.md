@@ -1,24 +1,34 @@
 # Deployment workbook: zk_push v0.5.1
 
-The NSS rollout: bring both sites to v0.5.1, collect punches from the office device with the ESP32
-board, and switch on HR's pay period lock and manager approval. Every step is done by you; nothing
-here runs by itself. Tick each box as you go.
+A rollout from an older zk_push to v0.5.1 on a test site and a production site that share one bench:
+update both, collect punches from the office device with the ESP32 board, and switch on the pay
+period lock and manager approval. Every step is done by you; nothing here runs by itself. Tick each
+box as you go.
 
 | | Test | Production |
 |---|---|---|
-| Site | `https://test.nss.sa` | `https://nss.sa` (also answers as `www.nss.sa`) |
+| Site | the test site | the production site |
 | zk_push now | installed, older version | installed, older version |
 | Server | the same server and bench for both | |
-| Attendance device | MB20-VL in the office, `192.168.100.56`, TCP 4370 | |
+| Attendance device | a push-less ZKTeco (tested: MB20-VL) on the office LAN, TCP 4370 | |
 | Punches reach the site by | the ESP32 board (Part C), or the Python pull agent | |
 
 Order: the server update (Part A) covers both sites at once. The board (Part C) and the HR workflow
 (Part D) go to the test site first, and to production after a day without problems.
 
-The commands are for the bench at `/home/nss/frappe-bench`, run as the bench user `nss`, with the
-site folders `test.nss.sa` and `nss.sa` (check with `ls sites` in A1). Change them if yours differ.
+Set these once in the shell on the server, with your own values; the commands below use them. The
+site names are the folder names under `sites/` (check with `ls sites` in A1), not always the address
+in the browser.
+
+```bash
+TEST=test.example.com          # the test site
+PROD=erp.example.com           # the production site
+BENCH_USER=frappe              # the user that owns the bench
+cd /home/$BENCH_USER/frappe-bench
+```
+
 On frappe_docker, run the `bench` commands as `docker compose exec backend bench …` in the folder of
-the site's `compose.yaml`.
+the sites' `compose.yaml`.
 
 ---
 
@@ -31,25 +41,24 @@ the board resend what did not get through.
 
 - [ ] **A1. See what runs now.**
   ```bash
-  cd ~/frappe-bench
   git -C apps/zk_push describe --tags          # the version on disk
   git -C apps/zk_push remote -v                # the remote name: upstream (bench) or origin
   ls sites                                     # the site folder names
-  bench --site test.nss.sa list-apps
-  bench --site nss.sa list-apps
+  bench --site $TEST list-apps
+  bench --site $PROD list-apps
   ```
 - [ ] **A2. Back up both sites.**
   ```bash
-  bench --site test.nss.sa backup --with-files
-  bench --site nss.sa backup --with-files
+  bench --site $TEST backup --with-files
+  bench --site $PROD backup --with-files
   ```
 - [ ] **A3. Remove the old upgrade agent**, if it was ever installed (zk_push no longer upgrades from
   the site; the agent still runs every minute with a sudo rule):
   ```bash
-  sudo -u nss crontab -l | grep zk-push-upgrade     # nothing printed: skip the rest of A3
-  (sudo -u nss crontab -l | grep -v zk-push-upgrade.sh) | sudo -u nss crontab -
-  sudo rm -f /etc/sudoers.d/zk-push-upgrade /home/nss/zk-push-upgrade.sh /home/nss/zk-push-release-signers
-  rm -f ~/frappe-bench/sites/.zk_push_upgrade_agent ~/frappe-bench/sites/.zk_push_upgrade.needs_attention
+  sudo -u $BENCH_USER crontab -l | grep zk-push-upgrade     # nothing printed: skip the rest of A3
+  (sudo -u $BENCH_USER crontab -l | grep -v zk-push-upgrade.sh) | sudo -u $BENCH_USER crontab -
+  sudo rm -f /etc/sudoers.d/zk-push-upgrade /home/$BENCH_USER/zk-push-upgrade.sh /home/$BENCH_USER/zk-push-release-signers
+  rm -f sites/.zk_push_upgrade_agent sites/.zk_push_upgrade.needs_attention
   ```
 - [ ] **A4. Get v0.5.1.** A release is a tag, not a branch (`git branch -a` never shows it), so
   fetch it by name. Use the remote name from A1.
@@ -67,8 +76,8 @@ the board resend what did not get through.
   ```
 - [ ] **A5. Migrate both sites, then restart.**
   ```bash
-  bench --site test.nss.sa migrate
-  bench --site nss.sa migrate
+  bench --site $TEST migrate
+  bench --site $PROD migrate
   sudo supervisorctl restart frappe-bench-web: frappe-bench-workers:     # or: bench restart
   ```
   Docker: the two migrates, then `docker compose restart backend queue-short queue-long scheduler`.
@@ -80,13 +89,14 @@ the board resend what did not get through.
   maintenance mode. Excluded, it updates the other apps and leaves zk_push to these steps.
 - [ ] **A7. Check.**
   ```bash
-  bench --site test.nss.sa list-apps           # zk_push 0.5.1
-  bench --site nss.sa list-apps                # zk_push 0.5.1
-  curl -s -w "  HTTP %{http_code}\n" https://test.nss.sa/iclock/cdata    # ERROR: invalid SN  HTTP 400
-  curl -s -w "  HTTP %{http_code}\n" https://nss.sa/iclock/cdata
+  bench --site $TEST list-apps                 # zk_push 0.5.1
+  bench --site $PROD list-apps                 # zk_push 0.5.1
+  curl -s -w "  HTTP %{http_code}\n" https://$TEST/iclock/cdata    # ERROR: invalid SN  HTTP 400
+  curl -s -w "  HTTP %{http_code}\n" https://$PROD/iclock/cdata
   ```
   `list-apps` shows what the last finished migrate recorded: an old version there means the migrate
-  did not run or failed. A `404` from `curl` means zk_push is not active on that site.
+  did not run or failed. A `404` from `curl` means zk_push is not active on that site (or the site's
+  address differs from its folder name: use the address there).
 - [ ] **A8. Check the desk** on each site. Press **Ctrl + Shift + R** once so the browser drops its
   cached forms. **ZK Push Settings** has an *Attendance Period Lock* section (still off); **ZK Time
   Card** opens; **ZK Push Update** is gone.
@@ -97,7 +107,7 @@ maintenance mode on. Find where it is set and clear it, then finish the update (
 ```bash
 grep -H maintenance_mode sites/*.json sites/*/site_config.json
 bench set-config -g maintenance_mode 0 && bench set-config -g pause_scheduler 0             # whole bench
-bench --site nss.sa set-maintenance-mode off && bench --site nss.sa scheduler resume        # one site
+bench --site $PROD set-maintenance-mode off && bench --site $PROD scheduler resume          # one site
 ```
 
 ---
@@ -116,8 +126,8 @@ Once per site (test first). Without these, punches arrive but checkins fail or n
   Then assign the shift to everyone (Shift Assignment, or Default Shift on the Employee).
 - [ ] **B2. Geolocation.** If **HR Settings → Allow Geolocation Tracking** is on, HRMS refuses every
   checkin without coordinates ("Latitude and longitude values are required"). Either untick it, or
-  put the office's coordinates on the ZK Device (Part C5): Najiz Center, Al Malqa: **Latitude
-  24.809812, Longitude 46.620188**.
+  put the office's coordinates on the ZK Device (C4). In Google Maps, right-click the building and
+  click the numbers at the top of the menu: latitude first, longitude second.
 - [ ] **B3. Map employees.** Set **Employee → Attendance Device ID** to each person's user ID on the
   device, or use **ZK Unmatched Users → Map** once they have punched. Punches of unmapped users wait
   as *Unmatched* and go through as soon as the ID is set.
@@ -131,8 +141,7 @@ It is set up with the **ESP32 setup tool** (no PlatformIO, no `config.h`).
 
 - [ ] **C1. One reader per device.** The device serves one connection at a time. Stop anything else
   reading it: the Python pull agent (`docker compose down` in its folder, or
-  `systemctl disable --now zk-pull`, or `systemctl --user disable --now zk-pull-local` on the laptop
-  used for testing), ZKTime software.
+  `systemctl disable --now zk-pull`), ZKTime software.
 - [ ] **C2. Get the setup tool**: `zk-agent-setup-linux.zip` or `-windows.zip` from the release
   [esp32-setup-3](https://github.com/t1nk333r/zk_push/releases/tag/esp32-setup-3) (or the copy
   attached to v0.5.1). Unzip; keep `zk-agent.bin` next to the app.
@@ -144,9 +153,9 @@ It is set up with the **ESP32 setup tool** (no PlatformIO, no `config.h`).
 
   | Field | Value |
   |---|---|
-  | Site address | `https://test.nss.sa`, then **Get certificate** (it takes the four Let's Encrypt roots) |
+  | Site address | `https://` and the test site's address, then **Get certificate** (for Let's Encrypt it takes all four roots) |
   | Wi-Fi | the office's **2.4 GHz** network (5 GHz-only networks do not work); the password is filled in if this computer has it saved |
-  | Device IP / Port | `192.168.100.56` / `4370` |
+  | Device IP / Port | the device's address (Menu → COMM. → Ethernet) / `4370` |
   | Comm Key | the device's (Menu → COMM. → PC Connection); 0 if none |
   | Send punches from | the first punch date the site should get; older punches are never sent |
 
@@ -155,7 +164,7 @@ It is set up with the **ESP32 setup tool** (no PlatformIO, no `config.h`).
 
   ```
   board: settings: from the setup tool
-  board: wifi: connected, IP 192.168.100.x
+  board: wifi: connected, IP 192.168.1.77
   board: the site answered 403 (is the ZK Device enabled?)      (first contact: do C4)
   ```
 
@@ -188,31 +197,31 @@ It is set up with the **ESP32 setup tool** (no PlatformIO, no `config.h`).
     Checkin) if that user is mapped, *Unmatched* if not, *Error* with the reason otherwise.
 - [ ] **C6. Soak for a day.** The device stays **Online** and the day's punches all arrive. Weak
   Wi-Fi shows as long gaps in *last seen*: move the board closer to the access point.
-- [ ] **C7. Move the board to production.** In the setup tool: Site address `https://nss.sa`, **Get
+- [ ] **C7. Move the board to production.** In the setup tool: the production site's address, **Get
   certificate**, *Send punches from* the go-live date, **Write settings only**. The board starts over
-  for the new site by itself (no erase needed). Then C4 and C5 on nss.sa, with *Ignore Punches
+  for the new site by itself (no erase needed). Then C4 and C5 on production, with *Ignore Punches
   Before* on the go-live date.
-- [ ] **C8. Close the test side.** On test.nss.sa untick **Enabled** on the ZK Device, so nothing
+- [ ] **C8. Close the test side.** On the test site untick **Enabled** on the ZK Device, so nothing
   else can post as this device there.
 
 ---
 
-## Part D: HR's pay period lock and manager approval, test site first
+## Part D: the pay period lock and manager approval, test site first
 
-What HR asked for: justifications (Attendance Requests) go to the employee's manager; the pay period
-(17th to 16th) locks at midnight two days after the 16th; what the manager has not decided by then
-goes to HR; the time card of a closed period is frozen; employees and managers are reminded on the
-16th. Nothing changes until D3.
+What it does: justifications (Attendance Requests) go to the employee's manager; the pay period
+(17th to 16th) locks two days after the 16th; what the manager has not decided by then goes to HR;
+the time card of a closed period is frozen; employees and managers are reminded on the 16th.
+Nothing changes until D3.
 
 - [ ] **D1. Users and managers.** Every employee who sends justifications needs a user (Employee →
   **User ID**) and **Reports To** set. Managers need the **Employee** role. An employee without a
   manager with a user goes straight to HR.
 - [ ] **D2. Roles** (User → Roles, or from the shell):
   ```bash
-  bench --site nss.sa execute frappe.utils.user.add_role --args '["ahmed@example.com", "Attendance Period Manager"]'
+  bench --site $PROD execute frappe.utils.user.add_role --args '["hr.person@example.com", "Attendance Period Manager"]'
   ```
   - **Attendance Period Manager**: the HR staff who decide justifications after the lock and may
-    close or reopen a period (Ahmed Naeem).
+    close or reopen a period.
   - **IT**: the IT staff; what System Manager and HR Manager may do in the attendance backend.
 
   The user logs out and in to pick up a new role.
@@ -275,8 +284,8 @@ The monthly rhythm once it is on:
 ## Security
 
 - The device serial number is the only thing the site checks: anyone who knows it can post punches
-  as this device. Keep it out of tickets, chats and this repository; keep **Allowed IP Addresses** set
-  and the ZK Device disabled on any site the board does not use (C8).
+  as this device. Keep it out of tickets, chats and public repositories; keep **Allowed IP
+  Addresses** set and the ZK Device disabled on any site the board does not use (C8).
 - The board keeps the Wi-Fi password and Comm Key in its flash in plain text: give it its own or a
   guest Wi-Fi network and mount it where people cannot reach it.
 - **IT** and **Attendance Period Manager** can change closed periods; give them only to people you
