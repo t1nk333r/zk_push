@@ -14,6 +14,7 @@ import zipfile
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 import zk_flasher as z
 
@@ -233,6 +234,44 @@ class Updates(unittest.TestCase):
 			with self.assertRaisesRegex(ValueError, "no app"):
 				z.apply_update(release_zip(**{"zk-agent.bin": b"image"}), exe)
 			self.assertEqual(exe.read_bytes(), b"old app")
+
+
+# A self-signed CA, standing in for this computer's trusted roots.
+TEST_ROOT = """-----BEGIN CERTIFICATE-----
+MIIBhjCCASugAwIBAgIUNCzjfC1eNYk1sCzYRO0Rp0KnzggwCgYIKoZIzj0EAwIw
+FzEVMBMGA1UEAwwMWksgVGVzdCBSb290MCAXDTI2MTIwNjEyMjUwMloYDzIxMjYx
+MTEyMTIyNTAyWjAXMRUwEwYDVQQDDAxaSyBUZXN0IFJvb3QwWTATBgcqhkjOPQIB
+BggqhkjOPQMBBwNCAASZlpF9n7hfanNJKATHLorowgiiVdPBfbm1X/d+YVSc/CXL
+poAKsnhQ9ius/BTgaZ1uHVzWMfahetKM2fa9vAUOo1MwUTAdBgNVHQ4EFgQUlNWh
+Tq4y6PxiEScfBUKAlhecaxgwHwYDVR0jBBgwFoAUlNWhTq4y6PxiEScfBUKAlhec
+axgwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEAtrAOukIqIVQ+
+S1goFbypekZKO5IoWYy9eUAsR/YN16gCIQC/RXww8Lm855AeiCOTPAph2u8g7JAw
+XkKV14tiLnfeCQ==
+-----END CERTIFICATE-----
+"""
+
+
+class TlsContext(unittest.TestCase):
+	"""The packaged Linux app's OpenSSL finds no roots on its own outside Debian / Ubuntu."""
+
+	def trusted_names(self, env):
+		with tempfile.TemporaryDirectory() as tmp:
+			bundle = Path(tmp, "bundle.pem")
+			bundle.write_text(TEST_ROOT)
+			empty_store = lambda: z.ssl.SSLContext(z.ssl.PROTOCOL_TLS_CLIENT)
+			with (
+				mock.patch.object(z.ssl, "create_default_context", empty_store),
+				mock.patch.object(z, "LINUX_CA_FILES", (str(Path(tmp, "missing.pem")), str(bundle))),
+				mock.patch.object(z.sys, "platform", "linux"),
+				mock.patch.dict(z.os.environ, env, clear=True),
+			):
+				return [z._subject(c, "commonName") for c in z.tls_context().get_ca_certs()]
+
+	def test_loads_the_system_bundle(self):
+		self.assertEqual(self.trusted_names({}), ["ZK Test Root"])
+
+	def test_ssl_cert_file_is_left_to_openssl(self):
+		self.assertEqual(self.trusted_names({"SSL_CERT_FILE": "/elsewhere.pem"}), [])
 
 
 if __name__ == "__main__":
