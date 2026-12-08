@@ -173,13 +173,17 @@ docker compose exec backend bench --site <your-site> migrate
 docker compose restart backend queue-short queue-long scheduler
 ```
 
-### Update from the site
+### Remove the upgrade agent
 
-System Managers and IT can upgrade from the page **ZK Push Update** once an administrator installs the
-upgrade agent: see [deploy/upgrade-agent](deploy/upgrade-agent/README.md). The agent backs up and
-migrates every site with zk_push, restarts the bench, and goes back to the previous version if
-anything fails. It installs only releases signed with the zk_push release key. It does not work on
-frappe_docker, where the app is part of the image.
+zk_push no longer upgrades from the site: the **ZK Push Update** page is gone and the migrate deletes
+it. If you installed its upgrade agent on the server, remove it. It does nothing any more, but it
+still runs every minute as the bench user with a sudo rule to restart the bench:
+
+```bash
+(sudo -u <bench-user> crontab -l | grep -v zk-push-upgrade.sh) | sudo -u <bench-user> crontab -
+sudo rm /etc/sudoers.d/zk-push-upgrade /home/<bench-user>/zk-push-upgrade.sh /home/<bench-user>/zk-push-release-signers
+rm -f ~/frappe-bench/sites/.zk_push_upgrade_agent ~/frappe-bench/sites/.zk_push_upgrade.needs_attention
+```
 
 ## Migrate
 
@@ -234,9 +238,8 @@ punches that already have a checkin become *Duplicate*, so no checkin is made tw
    On frappe_docker, run step 2 with `docker compose exec backend`, then switch every service back to
    an image without zk_push and run `docker compose up -d`.
 
-4. Clean up the server. Remove the `/iclock/` exception from nginx or Caddy and reload it. If you
-   installed the upgrade agent, remove it as in
-   [deploy/upgrade-agent](deploy/upgrade-agent/README.md#remove).
+4. Clean up the server. Remove the `/iclock/` exception from nginx or Caddy and reload it, and the
+   [upgrade agent](#remove-the-upgrade-agent) if an older release had it installed.
 
 ## Move to another server
 
@@ -529,7 +532,7 @@ Ramadan hours.
 
 | Role | In the attendance backend |
 |---|---|
-| System Manager | Everything in ZK Push, including device commands that change data on the device, commands carrying device user passwords, and ZK Push Update |
+| System Manager | Everything in ZK Push, including device commands that change data on the device and commands carrying device user passwords |
 | HR Manager | Devices, punches, mapping, the safe device commands and the reports; Attendance, checkins, shifts and leave in HRMS |
 | HR User | Reads punches and the ZK Time Card |
 | IT | Both of the first two: what System Manager may do in ZK Push, and what System Manager or HR Manager may do on Employee, Employee Checkin, Attendance, Attendance Request, Employee Attendance Tool, Shift Type, Shift Assignment, Shift Request, Shift Location, Leave Application, Leave Allocation, Leave Type, Leave Period, Holiday List and HR Settings, plus the HRMS attendance and leave reports. Company, Branch, Department, Designation, Employment Type and Employee Grade are read only |

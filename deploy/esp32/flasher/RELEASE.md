@@ -10,6 +10,6 @@ Setup tool for the ESP32 pull agent: flashes a board with the firmware and its s
 
 Windows: the app is not signed, so SmartScreen warns: More info → Run anyway.
 
-This is not a zk_push app release: sites don't offer it as an upgrade.
+This is not a zk_push app release.
 
 Copyright (c) 2026 Abdulrahman Aloqayli. MIT License.

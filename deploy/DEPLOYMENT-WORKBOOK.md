@@ -26,15 +26,14 @@ What v0.3.6 to v0.4.0 add on the site:
   its serial number; a password or card number is only sent to a device with Allowed IP Addresses;
   approved leave clears One Punch; the agent puts the sites in maintenance mode while it upgrades,
   refuses older releases unless `ZK_ALLOW_DOWNGRADE=1`, and fetches from bench's `upstream` remote;
-- the agent must be installed by hand once more: copy `deploy/upgrade-agent/release-signers` to
-  `~/zk-push-release-signers` on the server and the 0.4.0 agent over the old one (see
-  `deploy/upgrade-agent/README.md`);
+- the upgrade agent from these releases is removed in later ones: do not install it, and if it is on
+  the server, remove it (README, "Remove the upgrade agent");
 - in v0.3.5: upgrade agent hardening (only the sites in `ZK_SITES` may start an upgrade, no release
   older than v0.3.5, a moved release tag is refused, an interrupted upgrade no longer blocks the page),
   release notes shown as text, an amended One Punch day is not flagged again, a new install flags the
   one-punch days already marked;
-- in v0.3.4: **ZK Push Update**, upgrade from the site (System Managers), once an administrator has
-  installed the upgrade agent (`deploy/upgrade-agent/README.md`);
+- in v0.3.4: **ZK Push Update**, upgrade from the site (System Managers), once an administrator had
+  installed the upgrade agent (both removed in later releases);
 - in v0.3.3: **One Punch** on Attendance: a day with only a clock in or only a clock out is
   flagged, with a comment, when HRMS marks it, so HR can filter the Attendance list on it and check
   each day (an approved Attendance Request clears it); days already marked are flagged by the migrate;
