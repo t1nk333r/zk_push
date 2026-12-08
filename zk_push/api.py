@@ -7,8 +7,8 @@ import frappe
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from zk_push import iclock, processing, protocol
+from zk_push.roles import ADMIN_ROLES, MANAGER_ROLES
 
-MANAGER_ROLES = ("System Manager", "HR Manager")
 ONLINE_WINDOW_MINUTES = 5
 
 
@@ -54,10 +54,10 @@ def queue_command(device: str, command: str) -> int:
 @frappe.whitelist(methods=["POST"])
 def queue_device_command(device: str, action: str, **values) -> int:
 	"""Queue one of the common commands (protocol.device_command). Those that change or delete data
-	on the device, or open a door, need System Manager."""
+	on the device, or open a door, need System Manager or IT."""
 	frappe.only_for(MANAGER_ROLES)
 	if action in protocol.ADMIN_ACTIONS:
-		frappe.only_for("System Manager")
+		frappe.only_for(ADMIN_ROLES)
 	values.pop("cmd", None)
 	try:
 		command = protocol.device_command(action, **values)

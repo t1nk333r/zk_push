@@ -1,18 +1,18 @@
 # Upgrade agent: upgrade ZK Push from the site
 
-With the agent installed, a System Manager upgrades zk_push from the page **ZK Push Update** (search
-for it, or the link on About ZK Push): pick a release, click **Upgrade**. The page only writes a
-request file into the site folder; within a minute the agent, run by cron as the bench user, backs up
-every site with zk_push, puts them in maintenance mode with the scheduler paused, migrates them,
-restarts the bench, and shows the result and the log on the page.
+With the agent installed, a System Manager or a user with the IT role upgrades zk_push from the page
+**ZK Push Update** (search for it, or the link on About ZK Push): pick a release, click **Upgrade**.
+The page only writes a request file into the site folder; within a minute the agent, run by cron as
+the bench user, backs up every site with zk_push, puts them in maintenance mode with the scheduler
+paused, migrates them, restarts the bench, and shows the result and the log on the page.
 If the install or a migrate fails it goes back to the previous version, and restores the database of
 every site it had already migrated (from a backup taken just before). The site itself never runs
 commands or sudo.
 
 All sites on a bench share the app code: an upgrade asked for on one site upgrades them all. So a
-System Manager of any site can change the code every site runs; limit that with `ZK_SITES` (step 3) to
-the site whose System Managers you trust with every site (production, not a test site on the same
-bench). The log on that site's page names every site and its backups.
+System Manager or IT user of any site can change the code every site runs; limit that with `ZK_SITES`
+(step 3) to the site whose System Managers and IT users you trust with every site (production, not a
+test site on the same bench). The log on that site's page names every site and its backups.
 
 It only installs releases from v0.3.7 on (`ZK_MIN_TAG`): older ones lack its checks or security fixes.
 It installs only a release tag signed with the zk_push release key (`ZK_SIGNERS`), so a GitHub account
@@ -52,8 +52,8 @@ The commands are for the bench at `/home/nss/frappe-bench`, user `nss`. Change b
        sudo visudo -cf /etc/sudoers.d/zk-push-upgrade
 
 3. Run it every minute from the bench user's crontab (keeps the lines already there). `ZK_SITES` names
-   the sites whose System Managers may start an upgrade; leave it out to allow every site. A request
-   from another site is dropped, and that site's page says so.
+   the sites whose System Managers and IT users may start an upgrade; leave it out to allow every
+   site. A request from another site is dropped, and that site's page says so.
 
        (sudo -u nss crontab -l 2>/dev/null; echo '* * * * * ZK_SITES=nss.sa /home/nss/zk-push-upgrade.sh') | sudo -u nss crontab -
 

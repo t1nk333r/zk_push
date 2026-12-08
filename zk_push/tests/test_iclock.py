@@ -333,6 +333,58 @@ class TestIclock(FrappeTestCase):
 		finally:
 			frappe.set_user("Administrator")
 
+	def test_it_role_has_system_and_hr_manager_rights(self):
+		from zk_push import roles
+		from zk_push.zk_push.doctype.zk_device_command.zk_device_command import get_permission_query_conditions
+
+		roles.setup()  # what migrate runs
+		device_request("cdata")
+		self.enable_device(allowed_ips="127.0.0.1")
+		user = self.make_user("zk_push_it@example.com", roles.IT)
+		frappe.set_user(user)
+		try:
+			# Device commands only System Managers could send, and the commands carrying passwords.
+			frappe.get_doc({"doctype": "ZK Device Command", "device": SN, "command": "CLEAR LOG"}).insert()
+			secret = frappe.get_doc(
+				{"doctype": "ZK Device Command", "device": SN, "command": "DATA UPDATE USERINFO PIN=9\tPasswd=1"}
+			).insert()
+			self.assertTrue(frappe.has_permission("ZK Device Command", "read", secret))
+			self.assertEqual(get_permission_query_conditions(user), "")
+			self.assertTrue(frappe.has_permission("ZK Push Settings", "write"))
+			# The attendance backend in HRMS, at HR Manager level.
+			for doctype, ptype in (
+				("Attendance", "submit"),
+				("Attendance", "cancel"),
+				("Attendance Request", "submit"),
+				("Leave Application", "cancel"),
+				("Employee Checkin", "delete"),
+				("Shift Type", "write"),
+				("Employee", "write"),
+				("HR Settings", "write"),
+			):
+				self.assertTrue(frappe.has_permission(doctype, ptype), f"{doctype} {ptype}")
+			# Looked-up doctypes are read only.
+			self.assertTrue(frappe.has_permission("Company", "read"))
+			self.assertFalse(frappe.has_permission("Company", "write"))
+			self.assertTrue(frappe.get_doc("Report", "Monthly Attendance Sheet").is_permitted())
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_it_role_setup_keeps_report_roles(self):
+		from frappe.core.doctype.custom_role.custom_role import get_custom_allowed_roles
+
+		from zk_push import roles
+
+		roles.setup()
+		roles.setup()  # every migrate runs it again
+		allowed = get_custom_allowed_roles("report", "Monthly Attendance Sheet")
+		self.assertIn(roles.IT, allowed)
+		self.assertIn("HR Manager", allowed)
+		self.assertEqual(len(allowed), len(set(allowed)))
+		self.assertEqual(
+			frappe.db.count("Custom DocPerm", {"parent": "Attendance", "role": roles.IT, "permlevel": 0}), 1
+		)
+
 	def test_allowed_ips(self):
 		device_request("cdata")
 		self.enable_device(allowed_ips="10.0.0.0/24, 192.0.2.9")

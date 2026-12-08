@@ -30,10 +30,10 @@ frappe.pages["zk-push-about"].on_page_load = function (wrapper) {
 
 			<h5>${__("Device commands")}</h5>
 			<p>${__(
-				"Open a ZK Device and use Device Commands: info, upload or re-upload punches, reboot; and for System Managers: add / update / delete a user, enroll a fingerprint, open the door, clear the log. Results are in ZK Device Command."
+				"Open a ZK Device and use Device Commands: info, upload or re-upload punches, reboot; and for System Managers and IT: add / update / delete a user, enroll a fingerprint, open the door, clear the log. Results are in ZK Device Command."
 			)}</p>
 
-			${frappe.user.has_role("System Manager") ? `<h5>${__("Updates")}</h5>
+			${frappe.user.has_role(["System Manager", "IT"]) ? `<h5>${__("Updates")}</h5>
 			<p><a href="/app/zk-push-update">${__("ZK Push Update")}</a>: ${__("check for a new release and upgrade from the site.")}</p>` : ""}
 
 			<p style="margin-top: var(--margin-lg);">
