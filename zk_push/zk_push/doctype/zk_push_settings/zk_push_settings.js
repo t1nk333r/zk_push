@@ -25,7 +25,7 @@ function change_locked_through(frm) {
 				label: __("Locked Through"),
 				default: frm.doc.locked_through,
 				description: __(
-					"A period end (the {0} of a month). A later date closes the periods up to it: their justifications go to HR and their time cards are saved. An earlier date, or blank, reopens the periods after it: their saved time cards are deleted.",
+					"A period end (day {0} of the month). A later date closes the periods up to it: their justifications go to HR and their time cards are saved. An earlier date, or blank, reopens the periods after it: their saved time cards are deleted.",
 					[frm.doc.period_end_day]
 				),
 			},

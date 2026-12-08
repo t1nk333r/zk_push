@@ -191,8 +191,9 @@ def _employee_user(employee):
 # --- Notifications -------------------------------------------------------------------------------
 
 
-def notify(users, subject, doc=None, body=None):
-	"""In-app notifications ("Alert": shown in the bell, never emailed)."""
+def notify(users, subject, doc=None, body=None, link=None):
+	"""In-app notifications ("Alert": shown in the bell, never emailed). Clicking one opens `doc`, or
+	`link` (a desk path) for a notification about several requests."""
 	for user in sorted({u for u in users if u and u != "Guest"}):
 		frappe.get_doc(
 			{
@@ -203,8 +204,16 @@ def notify(users, subject, doc=None, body=None):
 				"email_content": body,
 				"document_type": doc.doctype if doc else None,
 				"document_name": doc.name if doc else None,
+				"link": link,
 			}
 		).insert(ignore_permissions=True)
+
+
+def request_list(**filters):
+	"""Desk path of the Attendance Request list with these filters."""
+	from urllib.parse import urlencode
+
+	return "/app/attendance-request?" + urlencode(filters)
 
 
 def hr_users():
@@ -249,6 +258,7 @@ def remind(day=None):
 			[_employee_user(employee)],
 			_("{0} day(s) need a justification before the period closes on {1}").format(len(days), locks_on),
 			body=", ".join(frappe.format(d, {"fieldtype": "Date"}) for d in days),
+			link="/app/attendance-request/new",
 		)
 	per_manager = {}
 	for r in waiting:
@@ -260,6 +270,7 @@ def remind(day=None):
 			_("{0} justification(s) wait for your decision; the period closes on {1}, then they go to HR").format(
 				count, locks_on
 			),
+			link=request_list(**{STATE_FIELD: PENDING_MANAGER, APPROVER_FIELD: manager}),
 		)
 
 
@@ -318,7 +329,7 @@ def set_locked_through(date: str | None = None):
 		frappe.throw(_("Turn on Lock Closed Periods first."))
 	date = getdate(date) if date else None
 	if date and date.day != s.end_day:
-		frappe.throw(_("Pick a period end: the {0} of a month.").format(s.end_day))
+		frappe.throw(_("Pick a period end: day {0} of the month.").format(s.end_day))
 	if date and date >= getdate(today()):
 		frappe.throw(_("A period can only be closed after it has ended."))
 	current = getdate(s.locked_through) if s.locked_through else None
@@ -351,6 +362,7 @@ def escalate(through):
 			_("{0} justification(s) were not decided by the managers before the period closed and need HR's decision").format(
 				len(names)
 			),
+			link=request_list(**{STATE_FIELD: PENDING_HR}),
 		)
 
 
