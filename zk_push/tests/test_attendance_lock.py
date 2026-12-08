@@ -80,6 +80,10 @@ class TestAttendanceLock(FrappeTestCase):
 	def notified(self, user, text):
 		return frappe.get_all("Notification Log", {"for_user": user, "subject": ("like", f"%{text}%")}, pluck="subject")
 
+	def link_of(self, user, text):
+		links = frappe.get_all("Notification Log", {"for_user": user, "subject": ("like", f"%{text}%")}, pluck="link")
+		return links[0] if links else None
+
 	def test_closed_period_is_only_for_hr(self):
 		lock.close(date(2026, 10, 16))
 		with self.assertRaisesRegex(frappe.ValidationError, "closed"):
@@ -101,7 +105,8 @@ class TestAttendanceLock(FrappeTestCase):
 		self.act(waiting, lock.SEND, EMPLOYEE_USER)
 		lock.close(date(2026, 11, 16))
 		self.assertEqual(frappe.db.get_value(lock.REQUEST, waiting.name, lock.STATE_FIELD), lock.PENDING_HR)
-		self.assertTrue(self.notified(PERIOD_MANAGER_USER, "need HR's decision"))
+		# HR's notice covers several requests: it opens the list of those waiting for HR.
+		self.assertEqual(self.link_of(PERIOD_MANAGER_USER, "need HR's decision"), "/app/attendance-request?workflow_state=Pending+HR")
 		# After the lock the manager can no longer decide; HR can.
 		with self.assertRaises(frappe.ValidationError):
 			self.act(waiting, lock.APPROVE, MANAGER_USER)
@@ -159,7 +164,10 @@ class TestAttendanceLock(FrappeTestCase):
 		self.act(waiting, lock.SEND, EMPLOYEE_USER)
 		lock.remind(date(2026, 10, 16))
 		self.assertTrue(self.notified(EMPLOYEE_USER, "need a justification"))
-		self.assertTrue(self.notified(MANAGER_USER, "wait for your decision"))
+		self.assertEqual(
+			self.link_of(MANAGER_USER, "wait for your decision"),
+			"/app/attendance-request?workflow_state=Pending+Manager&zk_approver=zk_lock_manager%40example.com",
+		)
 
 	def test_hourly_run_closes_once_and_respects_a_reopen(self):
 		with patch.object(lock, "now_datetime", return_value=datetime(2026, 10, 17, 23, 0)):
