@@ -1,4 +1,4 @@
-# Deployment workbook: zk_push v0.4.0 and the ESP32 pull agent
+# Deployment workbook: zk_push v0.5.0 and the ESP32 pull agent
 
 Order: **test site first, production only after the test has run cleanly for a day.**
 
@@ -6,11 +6,16 @@ Order: **test site first, production only after the test has run cleanly for a d
 |---|---|---|
 | Site | `https://test.nss.sa` | `https://nss.sa` |
 | zk_push today | installed (older version) | **not installed** |
-| What to do | update to v0.4.0, migrate | install v0.4.0 |
+| What to do | update to v0.5.0, migrate | install v0.5.0 |
 
 Every step is done by you; nothing here runs automatically. Tick each box as you go.
 
-What v0.3.6 to v0.4.0 add on the site:
+What v0.3.6 to v0.5.0 add on the site:
+- v0.5.0: the **IT** role (what System Manager and HR Manager may do in the attendance backend) and
+  the **Attendance Period Manager** role; **pay period lock and manager approval** of Attendance
+  Requests (ZK Push Settings, off until switched on: step B7); upgrading from the site is gone: the
+  ZK Push Update page is deleted by the migrate, and an upgrade agent on the server must be removed
+  (README, "Remove the upgrade agent");
 - upgrade agent: installs only releases signed with the zk_push release key (the agent checks the
   signature, and a release it cannot verify is refused); a failed migrate restores the database of
   every site it migrated, not only the code; an approved Attendance Request clears the One Punch flag
@@ -79,7 +84,7 @@ touch production beyond the few seconds of the restart (B3).
 - [ ] **A3. Code at the release.**
   ```bash
   cd ~/Projects/zk_push
-  git fetch --tags && git checkout v0.4.0
+  git fetch --tags && git checkout v0.5.0
   ```
 - [ ] **A4. `config.h` exists.** `deploy/esp32/firmware/include/config.h` holds the Wi-Fi password
   and is git-ignored (never commit it). If it is missing:
@@ -109,20 +114,20 @@ directory of the site's `compose.yaml`.
 - [ ] **B1. Backup.**
   - Bench: `bench --site test.nss.sa backup --with-files`
   - Docker: `docker compose exec backend bench --site test.nss.sa backup --with-files`
-- [ ] **B2. Get v0.4.0.**
+- [ ] **B2. Get v0.5.0.**
   - Bench:
     ```bash
-    cd ~/frappe-bench/apps/zk_push && (git fetch --tags upstream || git fetch --tags origin) && git checkout v0.4.0 && cd ../..
+    cd ~/frappe-bench/apps/zk_push && (git fetch --tags upstream || git fetch --tags origin) && git checkout v0.5.0 && cd ../..
     ```
     (Works from an older tag too; `git pull` does not, as a checked-out tag is not a branch.)
   - Docker (layer the app onto the image the site uses now; replace `IMAGE` with it, e.g. `erp-nss-hrms:v15`):
     ```bash
-    git clone --branch v0.4.0 https://github.com/t1nk333r/zk_push && cd zk_push
-    docker build -f deploy/Containerfile --build-arg BASE_IMAGE=IMAGE -t IMAGE-zkpush-0.4.0 .
+    git clone --branch v0.5.0 https://github.com/t1nk333r/zk_push && cd zk_push
+    docker build -f deploy/Containerfile --build-arg BASE_IMAGE=IMAGE -t IMAGE-zkpush-0.5.0 .
     ```
     If the current image already contains an older zk_push, build from the image *without* it
-    (the one in `apps.json` / your base build), or add zk_push v0.4.0 to `apps.json` and rebuild.
-    Then set `IMAGE-zkpush-0.4.0` as the image of **every** service and `docker compose up -d`.
+    (the one in `apps.json` / your base build), or add zk_push v0.5.0 to `apps.json` and rebuild.
+    Then set `IMAGE-zkpush-0.5.0` as the image of **every** service and `docker compose up -d`.
 - [ ] **B3. Migrate and restart.**
   - Bench: `bench --site test.nss.sa migrate`, then restart the web server and workers:
     ```bash
@@ -157,6 +162,16 @@ directory of the site's `compose.yaml`.
   that do not change it. Then cancel that Absent Attendance, untick *Skip Auto Attendance* on those
   Employee Checkins and click **Mark Attendance** on the Shift Type (README, "Punches that arrive
   late").
+- [ ] **B7. Roles, approval and the pay period lock** (when HR is ready; nothing changes before).
+  - Give the roles (User → Roles, or from the shell:
+    `bench --site <site> execute frappe.utils.user.add_role --args '["user@example.com", "Attendance Period Manager"]'`):
+    **Attendance Period Manager** to the HR staff who decide justifications after the lock, **IT** to
+    the IT staff.
+  - Every employee who sends justifications needs a user (Employee → **User ID**), and **Reports
+    To** set; their managers need the Employee role.
+  - **ZK Push Settings → Attendance Period Lock**: Period End Day 16, Lock After 2, tick **Manager
+    Approval for Attendance Requests** and **Lock Closed Periods**. Within the hour the last finished
+    period locks (README, "Pay period lock and manager approval").
 
 ---
 
@@ -240,7 +255,7 @@ directory of the site's `compose.yaml`.
   - Bench:
     ```bash
     cd ~/frappe-bench
-    bench get-app --branch v0.4.0 https://github.com/t1nk333r/zk_push    # skip if apps/zk_push exists (one bench: it does, from Part B)
+    bench get-app --branch v0.5.0 https://github.com/t1nk333r/zk_push    # skip if apps/zk_push exists (one bench: it does, from Part B)
     bench --site nss.sa install-app zk_push
     bench restart
     ```
