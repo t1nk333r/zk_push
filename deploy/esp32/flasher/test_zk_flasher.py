@@ -24,7 +24,7 @@ GOOD = z.Settings(
 	root_ca=PEM,
 	wifi_ssid="office",
 	wifi_password="password1",
-	device_host="192.168.100.56",
+	device_host="192.168.1.201",
 	since=date(2026, 1, 1),
 )
 

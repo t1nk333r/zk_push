@@ -28,8 +28,8 @@ then log out and in.
 A healthy log:
 
 ```
-zk pull agent: device 192.168.100.56 -> https://erp.example.com every 120s
-wifi: connected, IP 192.168.100.77
+zk pull agent: device 192.168.1.201 -> https://erp.example.com every 120s
+wifi: connected, IP 192.168.1.77
 sync: sent 7 punch(es)
 ```
 
