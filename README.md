@@ -161,7 +161,17 @@ bench restart
 ```
 
 Use `git checkout` rather than `git pull`, because an app on a release tag is not on a branch. All
-sites on the bench share the app code, so every site with zk_push needs the migrate.
+sites on the bench share the app code, so every site with zk_push needs the migrate. `<your-site>` is
+the site's folder under `sites/` (`ls sites`), which is not always the address in the browser:
+`www.example.com` and `example.com` can be one site.
+
+Check that it took: `bench --site <your-site> list-apps` shows the new zk_push version. It shows what
+the last finished migrate recorded, so an old version there means the migrate did not run or failed.
+
+Once zk_push is on a release tag, run `bench exclude-app zk_push`. `bench update` follows branches:
+on an app checked out at a tag it fails, after it has already put every site on the bench in
+maintenance mode (see [Troubleshooting](#troubleshooting)). Excluded, `bench update` updates the other
+apps and leaves zk_push to the steps above.
 
 On frappe_docker, build an image with the new release (as in [Install](#1-add-the-app), with
 `git clone --branch <release>`). Build it from an image that does not already contain zk_push. Set it
@@ -394,11 +404,12 @@ Then assign employees to the shift, with a Shift Assignment or a Default Shift o
 
 ### Punches that arrive late
 
-HRMS marks everyone without checkins **Absent** once a shift is past, whether the punches have
+HRMS marks each shift once it is past, from the checkins it has by then, whether all the punches have
 arrived or not. If punches for that day arrive later (device offline, a re-upload, a backfill), ZK
-Push still creates the checkins, but HRMS skips them and the day stays Absent. To fix such days:
+Push still creates the checkins, but HRMS skips them and the day stays as it was marked: Absent, or
+Present with a clock in and no clock out. To fix such days:
 
-1. Cancel the Absent Attendance for those dates.
+1. Cancel the Attendance for those dates.
 2. Untick *Skip Auto Attendance* on the affected Employee Checkins.
 3. Click **Mark Attendance** on the Shift Type, or wait for the hourly run.
 
@@ -575,6 +586,8 @@ The form also has *View Punches*, *Unmatched Users*, *Retry Unmatched / Error Pu
 | Punches *Unmatched* | Set the Attendance Device ID, or use ZK Unmatched Users → Map |
 | Punches *Error* | Open the punch. Common causes are an inactive employee, a shift *Strictly based on Log Type* with a blank log type, or geolocation tracking without device coordinates. Fix it, then click Retry |
 | No new Attendance | Turn on *Automatically update Last Sync of Checkin* on the Shift Type |
+| Every site shows 503 *Updating* | An update stopped halfway and left maintenance mode on: `bench update` turns it on for the whole bench and off only at the end. Find where it is set with `grep -H maintenance_mode sites/*.json sites/*/site_config.json`. For the whole bench run `bench set-config -g maintenance_mode 0` and `bench set-config -g pause_scheduler 0`; for one site, `bench --site <your-site> set-maintenance-mode off` and `bench --site <your-site> scheduler resume`. Then finish the update: migrate and restart |
+| `list-apps` shows the old zk_push version | The migrate did not run or failed: run it again and read its output. If `grep __version__ apps/zk_push/zk_push/__init__.py` also shows the old version, the checkout did not change: fetch and check out the release again |
 
 ## Security
 
