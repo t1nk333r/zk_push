@@ -406,6 +406,39 @@ HRMS marks a day with only a clock in, or only a clock out, as **Absent**. ZK Pu
 day."* HR filters the Attendance list on **One Punch = Yes**. If the employee worked, approve an
 **Attendance Request** for the day; it turns Present and the flag clears.
 
+### Pay period lock and manager approval
+
+Both are off until you turn them on in **ZK Push Settings → Attendance Period Lock**.
+
+**Manager Approval for Attendance Requests.** An employee writes the justification (forgot to
+punch, business trip) as an Attendance Request and clicks **Send for Approval**. It goes to the
+employee's **Reports To**, who gets a notification and clicks **Approve** or **Reject**; approved,
+it is submitted and HRMS corrects the day. Without a Reports To (or one without a user) it goes
+straight to HR (*Pending HR*). Employees need a user (Employee → User ID), and managers the Employee
+role. Nobody approves their own request.
+
+**Lock Closed Periods.** A pay period ends on the *Period End Day* (16: the 17th to the 16th) and
+locks at midnight *Lock After* days later (2: from the start of the 18th). Then:
+
+- Attendance Requests dated in it cannot be created, changed, approved, cancelled or deleted, except
+  by HR Manager, Attendance Period Manager, IT and System Manager.
+- Requests still waiting for the manager go to *Pending HR*, and HR is notified.
+- The ZK Time Card of the period is saved per employee (**ZK Time Card Snapshot**: their Attendance,
+  the days not marked and their shifts as they were) and the report shows that from then on, so a
+  later shift change or Attendance edit does not change the closed period. An Attendance Request HR
+  approves or cancels in a closed period updates that employee's saved period.
+
+On the Period End Day, from 09:00, employees with One Punch or Absent days not yet justified, and
+managers with requests waiting, get an in-app notification (never an email).
+
+To close or reopen by hand, use **Change Locked Through** on ZK Push Settings (HR Manager,
+Attendance Period Manager, IT, System Manager). Reopening deletes the saved time cards after the new
+date; the next automatic close (or closing by hand) saves them again. A period reopened by hand is
+not closed again automatically until the next period's lock day.
+
+The lock covers Attendance Requests only. Attendance, Leave Applications and checkins in a closed
+period can still be changed by those with the rights, but the saved time card does not follow them.
+
 ## ZK Time Card report
 
 The report shows Attendance like the ZKTeco software's Time Card, one row per day, with totals. Users
@@ -489,6 +522,8 @@ Ramadan hours.
 |---|---|
 | Device Time Zone | The devices' clock time zone, when it differs from the site's. Converts punch times when the checkin is made; existing checkins do not change. A ZK Device can override it |
 | Ignore Repeat Punches Within | Seconds, default 60. A punch this soon after the same employee's last one is a double tap and stored as Duplicate. 0 ignores only the same second |
+| Lock Closed Periods, Period End Day, Lock After, Locked Through | See [Pay period lock and manager approval](#pay-period-lock-and-manager-approval) |
+| Manager Approval for Attendance Requests | The approval workflow *Attendance Request Approval*, made the first time it is turned on; turning it off deactivates it. Changes HR makes to the workflow in the desk stay |
 
 ### Roles
 
@@ -498,6 +533,7 @@ Ramadan hours.
 | HR Manager | Devices, punches, mapping, the safe device commands and the reports; Attendance, checkins, shifts and leave in HRMS |
 | HR User | Reads punches and the ZK Time Card |
 | IT | Both of the first two: what System Manager may do in ZK Push, and what System Manager or HR Manager may do on Employee, Employee Checkin, Attendance, Attendance Request, Employee Attendance Tool, Shift Type, Shift Assignment, Shift Request, Shift Location, Leave Application, Leave Allocation, Leave Type, Leave Period, Holiday List and HR Settings, plus the HRMS attendance and leave reports. Company, Branch, Department, Designation, Employment Type and Employee Grade are read only |
+| Attendance Period Manager | Decides Attendance Requests (as HR Manager), including those sent to HR after a period closed; changes and reopens closed periods; reads Attendance, employees and the ZK Time Card |
 
 Tick **IT** on a user (User → Roles) to give it to them; the migrate creates the role. Each migrate
 sets IT's rights on those HRMS doctypes again from what System Manager and HR Manager have there, so

@@ -1,0 +1,179 @@
+# Copyright (c) 2026 Abdulrahman Aloqayli
+# SPDX-License-Identifier: MIT
+
+"""Attendance period lock and manager approval. Run on a bench with ERPNext + HRMS:
+bench --site <site> run-tests --module zk_push.tests.test_attendance_lock"""
+
+from datetime import date, datetime
+from unittest.mock import patch
+
+import frappe
+from erpnext.setup.doctype.employee.test_employee import make_employee
+from frappe.model.workflow import apply_workflow
+from frappe.tests.utils import FrappeTestCase
+
+from zk_push import attendance_lock as lock
+from zk_push import roles
+from zk_push.zk_push.report.zk_time_card.zk_time_card import execute
+
+COMPANY = "_Test Company"
+EMPLOYEE_USER = "zk_lock_employee@example.com"
+MANAGER_USER = "zk_lock_manager@example.com"
+PERIOD_MANAGER_USER = "zk_lock_period@example.com"
+SHIFT = "_ZK Lock Test Shift"
+
+
+def clear_workflow_cache():
+	# The class rollback removes the workflow, but not Frappe's cached name for it.
+	frappe.cache.hdel("workflow", lock.REQUEST)
+	frappe.clear_cache(doctype=lock.REQUEST)
+
+
+class TestAttendanceLock(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.addClassCleanup(clear_workflow_cache)  # runs before the class rollback
+		roles.setup()
+		lock.setup()
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.employee = make_employee(EMPLOYEE_USER, company=COMPANY)
+		self.manager = make_employee(MANAGER_USER, company=COMPANY)
+		frappe.db.set_value("Employee", self.employee, {"reports_to": self.manager, "holiday_list": None})
+		if not frappe.db.exists("User", PERIOD_MANAGER_USER):
+			frappe.get_doc(
+				{"doctype": "User", "email": PERIOD_MANAGER_USER, "first_name": "Period", "send_welcome_email": 0,
+					"roles": [{"role": roles.PERIOD_MANAGER}]}
+			).insert(ignore_permissions=True)  # fmt: skip
+		for doctype in ("Attendance Request", "Attendance"):
+			for name in frappe.get_all(doctype, {"employee": self.employee}, pluck="name"):
+				frappe.db.delete(doctype, name)
+		frappe.db.delete(lock.SNAPSHOT, {"employee": self.employee})
+		frappe.db.delete("Notification Log", {"for_user": ("in", [EMPLOYEE_USER, MANAGER_USER, PERIOD_MANAGER_USER])})
+		settings = frappe.get_doc(lock.SETTINGS)
+		settings.update({"lock_enabled": 1, "period_end_day": 16, "lock_after_days": 2, "approval_workflow": 1})
+		settings.save()
+		frappe.db.set_single_value(lock.SETTINGS, {"locked_through": None, "last_auto_close": None, "last_reminder": None})
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def request(self, day, user=EMPLOYEE_USER):
+		frappe.set_user(user)
+		try:
+			return frappe.get_doc(
+				{"doctype": lock.REQUEST, "employee": self.employee, "company": COMPANY, "from_date": day,
+					"to_date": day, "reason": "On Duty", "explanation": "forgot to punch", "include_holidays": 1}
+			).insert()  # fmt: skip
+		finally:
+			frappe.set_user("Administrator")
+
+	def act(self, doc, action, user):
+		frappe.set_user(user)
+		try:
+			return apply_workflow(frappe.get_doc(lock.REQUEST, doc.name), action)
+		finally:
+			frappe.set_user("Administrator")
+
+	def notified(self, user, text):
+		return frappe.get_all("Notification Log", {"for_user": user, "subject": ("like", f"%{text}%")}, pluck="subject")
+
+	def test_closed_period_is_only_for_hr(self):
+		lock.close(date(2026, 10, 16))
+		with self.assertRaisesRegex(frappe.ValidationError, "closed"):
+			self.request("2026-10-10")
+		self.request("2026-10-20")  # the next period is open
+		self.request("2026-10-11", user=PERIOD_MANAGER_USER)
+
+	def test_manager_decides_and_the_lock_sends_the_rest_to_hr(self):
+		approved = self.request("2026-10-20")
+		self.assertEqual(approved.get(lock.APPROVER_FIELD), MANAGER_USER)
+		self.act(approved, lock.SEND, EMPLOYEE_USER)
+		self.assertEqual(frappe.db.get_value(lock.REQUEST, approved.name, lock.STATE_FIELD), lock.PENDING_MANAGER)
+		self.assertTrue(self.notified(MANAGER_USER, "asks you to approve"))
+		self.act(approved, lock.APPROVE, MANAGER_USER)
+		self.assertEqual(frappe.db.get_value(lock.REQUEST, approved.name, "docstatus"), 1)
+		self.assertTrue(self.notified(EMPLOYEE_USER, "was approved"))
+
+		waiting = self.request("2026-10-21")
+		self.act(waiting, lock.SEND, EMPLOYEE_USER)
+		lock.close(date(2026, 11, 16))
+		self.assertEqual(frappe.db.get_value(lock.REQUEST, waiting.name, lock.STATE_FIELD), lock.PENDING_HR)
+		self.assertTrue(self.notified(PERIOD_MANAGER_USER, "need HR's decision"))
+		# After the lock the manager can no longer decide; HR can.
+		with self.assertRaises(frappe.ValidationError):
+			self.act(waiting, lock.APPROVE, MANAGER_USER)
+		self.act(waiting, lock.APPROVE, PERIOD_MANAGER_USER)
+		self.assertEqual(frappe.db.get_value(lock.REQUEST, waiting.name, "docstatus"), 1)
+
+	def test_no_manager_goes_straight_to_hr(self):
+		frappe.db.set_value("Employee", self.employee, "reports_to", None)
+		doc = self.request("2026-10-22")
+		self.assertFalse(doc.get(lock.APPROVER_FIELD))
+		self.act(doc, lock.SEND, EMPLOYEE_USER)
+		self.assertEqual(frappe.db.get_value(lock.REQUEST, doc.name, lock.STATE_FIELD), lock.PENDING_HR)
+
+	def test_closed_period_time_card_is_frozen(self):
+		if not frappe.db.exists("Shift Type", SHIFT):
+			frappe.get_doc({"doctype": "Shift Type", "name": SHIFT, "start_time": "08:00:00", "end_time": "17:00:00"}).insert()
+		frappe.db.set_value("Shift Type", SHIFT, {"start_time": "08:00:00", "enable_late_entry_marking": 1,
+			"late_entry_grace_period": 0})  # fmt: skip
+		frappe.get_doc(
+			{"doctype": "Attendance", "employee": self.employee, "company": COMPANY, "attendance_date": "2026-10-05",
+				"status": "Present", "shift": SHIFT, "in_time": "2026-10-05 08:30:00", "out_time": "2026-10-05 17:00:00"}
+		).submit()  # fmt: skip
+
+		def late():
+			filters = {"employee": self.employee, "from_date": "2026-10-01", "to_date": "2026-10-10", "overtime_after": 60}
+			return [r["late"] for r in execute(filters)[1] if r.get("attendance")]
+
+		self.assertEqual(late(), ["00:30"])
+		lock.close(date(2026, 10, 16))
+		frappe.db.set_value("Shift Type", SHIFT, "start_time", "08:15:00")
+		self.assertEqual(late(), ["00:30"])  # closed: the shift as it was
+		lock.reopen(date(2026, 9, 16))
+		self.assertFalse(frappe.db.exists(lock.SNAPSHOT, {"employee": self.employee}))
+		self.assertEqual(late(), ["00:15"])
+
+	def test_hr_decision_after_the_lock_reaches_the_frozen_time_card(self):
+		frappe.get_doc(
+			{"doctype": "Attendance", "employee": self.employee, "company": COMPANY, "attendance_date": "2026-10-07",
+				"status": "Absent"}
+		).submit()  # fmt: skip
+		lock.close(date(2026, 10, 16))
+		doc = self.request("2026-10-07", user="Administrator")
+		frappe.db.set_value(lock.REQUEST, doc.name, lock.STATE_FIELD, lock.PENDING_HR)  # as after the lock
+		self.act(doc, lock.APPROVE, PERIOD_MANAGER_USER)
+		statuses = [r["status"] for r in execute({"employee": self.employee, "from_date": "2026-10-07",
+			"to_date": "2026-10-07"})[1]]  # fmt: skip
+		self.assertEqual(statuses, ["Present"])
+
+	def test_reminder_on_period_end_day(self):
+		frappe.get_doc(
+			{"doctype": "Attendance", "employee": self.employee, "company": COMPANY, "attendance_date": "2026-10-06",
+				"status": "Absent"}
+		).submit()  # fmt: skip
+		waiting = self.request("2026-10-08")
+		self.act(waiting, lock.SEND, EMPLOYEE_USER)
+		lock.remind(date(2026, 10, 16))
+		self.assertTrue(self.notified(EMPLOYEE_USER, "need a justification"))
+		self.assertTrue(self.notified(MANAGER_USER, "wait for your decision"))
+
+	def test_hourly_run_closes_once_and_respects_a_reopen(self):
+		with patch.object(lock, "now_datetime", return_value=datetime(2026, 10, 17, 23, 0)):
+			lock.run()
+		self.assertEqual(lock.locked_through(), date(2026, 9, 16))  # 16 Oct + 2 days: not before the 18th
+		with patch.object(lock, "now_datetime", return_value=datetime(2026, 10, 18, 0, 5)):
+			lock.run()
+			self.assertEqual(lock.locked_through(), date(2026, 10, 16))
+			lock.reopen(date(2026, 9, 16))
+			lock.run()
+		self.assertEqual(lock.locked_through(), date(2026, 9, 16))  # HR reopened it: not closed again
+
+	def test_manual_close_takes_period_ends_only(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "period end"):
+			lock.set_locked_through("2026-10-15")
+		self.assertEqual(lock.set_locked_through("2026-10-16"), date(2026, 10, 16))
+		self.assertIsNone(lock.set_locked_through(None))

@@ -50,6 +50,9 @@ def report(**filters):
 
 class TestTimeCardReport(FrappeTestCase):
 	def setUp(self):
+		# These days may be in a period the site has closed: test the live figures (the class rollback
+		# restores the setting).
+		frappe.db.set_single_value("ZK Push Settings", "lock_enabled", 0)
 		if not frappe.db.exists("Shift Type", SHIFT):
 			frappe.get_doc(
 				{

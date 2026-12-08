@@ -17,12 +17,14 @@ page_renderer = ["zk_push.iclock.IclockRenderer"]
 after_migrate = [
 	"zk_push.zk_push.doctype.zk_punch.zk_punch.on_doctype_update",
 	"zk_push.zk_push.doctype.zk_device_user.zk_device_user.on_doctype_update",
+	"zk_push.zk_push.doctype.zk_time_card_snapshot.zk_time_card_snapshot.on_doctype_update",
 	"zk_push.attendance.setup_fields",
 	"zk_push.roles.setup",
+	"zk_push.attendance_lock.setup",
 ]
 
 # Remove the scheduled jobs, which would otherwise keep failing against the dropped tables.
-after_install = ["zk_push.attendance.after_install", "zk_push.roles.setup"]
+after_install = ["zk_push.attendance.after_install", "zk_push.roles.setup", "zk_push.attendance_lock.setup"]
 before_uninstall = "zk_push.install.before_uninstall"
 
 # Commands that set a device user's password are for System Managers and IT only (HR Managers may
@@ -42,9 +44,14 @@ doc_events = {
 		"validate": "zk_push.attendance.validate",
 		"on_submit": "zk_push.attendance.on_submit",
 	},
+	# Period lock and manager approval: zk_push.attendance_lock.
 	"Attendance Request": {
-		"on_submit": "zk_push.attendance.on_attendance_request_submit",
-		"on_cancel": "zk_push.attendance.on_attendance_request_cancel",
+		"validate": "zk_push.attendance_lock.validate_request",
+		"before_cancel": "zk_push.attendance_lock.check_lock",
+		"on_trash": "zk_push.attendance_lock.check_lock",
+		"on_update": "zk_push.attendance_lock.on_request_update",
+		"on_submit": ["zk_push.attendance.on_attendance_request_submit", "zk_push.attendance_lock.on_request_submit"],
+		"on_cancel": ["zk_push.attendance.on_attendance_request_cancel", "zk_push.attendance_lock.on_request_cancel"],
 	},
 	"Leave Application": {
 		"on_submit": "zk_push.attendance.on_leave_application_submit",
@@ -56,6 +63,6 @@ scheduler_events = {
 	"cron": {
 		"*/5 * * * *": ["zk_push.processing.enqueue_processing", "zk_push.processing.expire_commands"],
 	},
-	"hourly": ["zk_push.attendance.flag_half_day_leave"],
+	"hourly": ["zk_push.attendance.flag_half_day_leave", "zk_push.attendance_lock.run"],
 	"daily": ["zk_push.processing.cleanup"],
 }

@@ -3,11 +3,12 @@
 
 import frappe
 
-from zk_push import attendance, processing, roles
+from zk_push import attendance, attendance_lock, processing, roles
 
 
 def before_uninstall():
 	attendance.remove_fields()
+	attendance_lock.remove()
 	roles.remove()
 	frappe.db.delete("Scheduled Job Type", {"method": ("like", "zk_push.%")})
 	try:

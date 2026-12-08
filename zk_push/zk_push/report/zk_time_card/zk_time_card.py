@@ -20,12 +20,15 @@ see zk_push.time_card for the rules. On top of what HRMS records:
 - With one Employee, a Monthly Salary and at most 31 days, the totals add a pay estimate. Leave
   Without Pay is deducted in full, Partially Paid Leave by the part not paid. A date with several
   shifts (several Attendance) deducts at most one day, shared by shift length.
+- A closed attendance period (ZK Push Settings, Attendance Period Lock) shows the Attendance, days
+  not marked and shifts saved when it closed, so later edits and shift changes do not change it.
 """
 
 import frappe
 from frappe import _
 from frappe.utils import add_days, cint, date_diff, flt, getdate, today
 
+from zk_push import attendance_lock
 from zk_push.time_card import (
 	Day,
 	compute_day,
@@ -60,33 +63,29 @@ def execute(filters=None):
 	show = (lambda m: m or None) if in_minutes else hhmm
 
 	rows = attendance_rows(filters)
-	shifts = {
-		s.name: s
-		for s in frappe.get_all(
-			"Shift Type",
-			fields=[
-				"name",
-				"start_time",
-				"end_time",
-				"enable_late_entry_marking",
-				"late_entry_grace_period",
-				"enable_early_exit_marking",
-				"early_exit_grace_period",
-			],
-		)
-	}
+	shifts = shift_types()
+	# Closed periods show what was saved when they closed (attendance_lock), not the current data.
+	frozen = attendance_lock.frozen(filters)
+	if frozen:
+		rows = [r for r in rows if not frozen.covers(r.attendance_date)] + frozen.attendance
+		rows.sort(key=lambda r: (r.employee, r.attendance_date))
 	unpaid_leave = unpaid_shares()
 
-	data, totals = [], Day()
+	data, totals, row_shift = [], Day(), {}
 	for r in rows:
-		row, day = time_card_row(r, shifts.get(r.shift), unpaid_leave, overtime_after, missing_punch)
+		shift = r.frozen_shift if "frozen_shift" in r else shifts.get(r.shift)
+		row, day = time_card_row(r, shift, unpaid_leave, overtime_after, missing_punch)
 		for field in DURATIONS:
 			setattr(totals, field, getattr(totals, field) + getattr(day, field))
 			row[field] = show(getattr(day, field))
+		row_shift[id(row)] = shift
 		data.append(row)
-	share_absence_between_shifts(data, shifts)
+	share_absence_between_shifts(data, lambda row: row_shift.get(id(row)))
 	if cint(filters.not_marked):
-		for row in not_marked_rows(filters, rows):
+		missing = not_marked_rows(filters, rows)
+		if frozen:
+			missing = [r for r in missing if not frozen.covers(r["attendance_date"])] + frozen.not_marked
+		for row in missing:
 			for field in DURATIONS:
 				row[field] = show(0)
 			data.append(row)
@@ -135,24 +134,39 @@ def shift_minutes(shift):
 	return minutes(off - on)
 
 
-def share_absence_between_shifts(rows, shifts):
+def share_absence_between_shifts(rows, shift_of):
 	"""HRMS keeps one Attendance per shift, so a date with several shifts has several rows. Their
 	absence is shared by shift length (equally when a length is unknown): missing one shift of
-	two does not cost a whole day, and missing both costs one."""
+	two does not cost a whole day, and missing both costs one. shift_of(row) is the row's shift."""
 	by_day = {}
 	for row in rows:
 		by_day.setdefault((row["employee"], row["attendance_date"]), []).append(row)
 	for day_rows in by_day.values():
 		if len(day_rows) < 2:
 			continue
-		lengths = [shift_minutes(shifts.get(row["shift"])) for row in day_rows]
+		lengths = [shift_minutes(shift_of(row)) for row in day_rows]
 		if not all(lengths):
 			lengths = [1] * len(day_rows)
 		for row, length in zip(day_rows, lengths, strict=True):
 			row["absent_days"] = round(row["absent_days"] * length / sum(lengths), 3)
 
 
-def attendance_rows(filters):
+SHIFT_FIELDS = (
+	"name",
+	"start_time",
+	"end_time",
+	"enable_late_entry_marking",
+	"late_entry_grace_period",
+	"enable_early_exit_marking",
+	"early_exit_grace_period",
+)
+
+
+def shift_types():
+	return {s.name: s for s in frappe.get_all("Shift Type", fields=list(SHIFT_FIELDS))}
+
+
+def attendance_rows(filters, ignore_permissions=False):
 	"""Submitted Attendance in the period, only what the user may read (User Permissions on
 	Employee / Company apply), so the totals cannot show anyone the table hides."""
 	conditions = {"docstatus": 1, "attendance_date": ["between", [filters.from_date, filters.to_date]]}
@@ -180,10 +194,11 @@ def attendance_rows(filters):
 		],
 		order_by="employee asc, attendance_date asc",
 		limit_page_length=0,
+		ignore_permissions=ignore_permissions,
 	)
 
 
-def not_marked_rows(filters, rows):
+def not_marked_rows(filters, rows, ignore_permissions=False):
 	"""A row for each working day with no submitted Attendance, from the employee's joining (and their
 	default shift's Process Attendance After) to yesterday or their relieving. Holidays are those of
 	the employee's Holiday List (or the company's), so weekly offs can differ per employee. HRMS leaves
@@ -205,6 +220,7 @@ def not_marked_rows(filters, rows):
 		filters=conditions,
 		fields=["name", "employee_name", "company", "date_of_joining", "relieving_date", "default_shift"],
 		limit_page_length=0,
+		ignore_permissions=ignore_permissions,
 	)
 	marked = {(r.employee, getdate(r.attendance_date)) for r in rows}
 	starts = dict(
