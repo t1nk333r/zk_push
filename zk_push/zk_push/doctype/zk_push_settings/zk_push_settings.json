@@ -7,7 +7,16 @@
  "field_order": [
   "device_time_zone",
   "column_break_tz",
-  "repeat_punch_seconds"
+  "repeat_punch_seconds",
+  "section_break_lock",
+  "lock_enabled",
+  "period_end_day",
+  "lock_after_days",
+  "column_break_lock",
+  "locked_through",
+  "approval_workflow",
+  "last_auto_close",
+  "last_reminder"
  ],
  "fields": [
   {
@@ -26,12 +35,73 @@
    "fieldtype": "Int",
    "label": "Ignore Repeat Punches Within (seconds)",
    "description": "A punch this soon after another punch of the same employee (a double tap) is kept as Duplicate, not a second checkin, so a forgotten clock out is still flagged One Punch. 0: only the very same second."
+  },
+  {
+   "fieldname": "section_break_lock",
+   "fieldtype": "Section Break",
+   "label": "Attendance Period Lock"
+  },
+  {
+   "default": "0",
+   "fieldname": "lock_enabled",
+   "fieldtype": "Check",
+   "label": "Lock Closed Periods",
+   "description": "When a pay period closes: Attendance Requests dated in it can no longer be created, changed, approved or cancelled, except by HR Manager, Attendance Period Manager, IT and System Manager; justifications still waiting for the manager go to HR; and each employee's ZK Time Card for the period is saved, so later edits or shift changes do not change it. On the Period End Day, employees with days to justify and managers with justifications to decide get a notification."
+  },
+  {
+   "default": "16",
+   "depends_on": "lock_enabled",
+   "fieldname": "period_end_day",
+   "fieldtype": "Int",
+   "label": "Period End Day",
+   "description": "Day of the month the pay period ends (16: from the 17th to the 16th). 1 to 28."
+  },
+  {
+   "default": "2",
+   "depends_on": "lock_enabled",
+   "fieldname": "lock_after_days",
+   "fieldtype": "Int",
+   "label": "Lock After (days)",
+   "description": "The period locks at midnight this many days after the Period End Day (16 and 2: locked from the start of the 18th)."
+  },
+  {
+   "fieldname": "column_break_lock",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "lock_enabled",
+   "fieldname": "locked_through",
+   "fieldtype": "Date",
+   "label": "Locked Through",
+   "read_only": 1,
+   "description": "Days up to this date are closed. Use Change Locked Through to close or reopen a period."
+  },
+  {
+   "default": "0",
+   "fieldname": "approval_workflow",
+   "fieldtype": "Check",
+   "label": "Manager Approval for Attendance Requests",
+   "description": "Attendance Request goes Draft, Pending Manager (the employee's Reports To), then Approved or Rejected. It goes to Pending HR when the employee has no manager with a user, or when the period closes before the manager decides."
+  },
+  {
+   "fieldname": "last_auto_close",
+   "fieldtype": "Date",
+   "hidden": 1,
+   "label": "Last Automatic Close",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_reminder",
+   "fieldtype": "Date",
+   "hidden": 1,
+   "label": "Last Reminder",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-07 16:00:00.000000",
+ "modified": "2026-12-08 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "ZK Push",
  "name": "ZK Push Settings",
@@ -52,9 +122,14 @@
   {
    "read": 1,
    "role": "HR Manager"
+  },
+  {
+   "read": 1,
+   "role": "Attendance Period Manager"
   }
  ],
  "sort_field": "modified",
  "sort_order": "DESC",
- "states": []
+ "states": [],
+ "track_changes": 1
 }

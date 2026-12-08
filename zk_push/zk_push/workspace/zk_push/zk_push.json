@@ -109,7 +109,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-07 16:00:00.000000",
+ "modified": "2026-12-08 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "ZK Push",
  "name": "ZK Push",
@@ -130,6 +130,9 @@
   },
   {
    "role": "IT"
+  },
+  {
+   "role": "Attendance Period Manager"
   }
  ],
  "sequence_id": 30.0,
