@@ -16,7 +16,7 @@ from frappe.permissions import rights, setup_custom_perms
 IT = "IT"
 # Edits Attendance Requests in a closed attendance period and closes / reopens periods (attendance_lock).
 PERIOD_MANAGER = "Attendance Period Manager"
-# What only System Managers could do: custom device commands, device user passwords, app upgrades.
+# What only System Managers could do: custom device commands, device user passwords.
 ADMIN_ROLES = ("System Manager", IT)
 MANAGER_ROLES = ("System Manager", "HR Manager", IT)
 # May change a closed attendance period, and decide the justifications sent to HR.

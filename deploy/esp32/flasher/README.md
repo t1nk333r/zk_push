@@ -59,8 +59,7 @@ The ZK Device must exist and be enabled on the site; until then the log shows
 
 Bump `VERSION` in `zk_flasher.py`, describe the changes in `RELEASE.md`, merge, then push the tag
 `esp32-setup-<VERSION>` from main: CI builds both packages and publishes the release (never marked
-Latest, and not offered to sites as an upgrade, which only take `v*` releases). The apps out there
-pick it up on their next start.
+Latest). The apps out there pick it up on their next start.
 
 The settings, including the Wi-Fi password and Comm Key, sit in the board's flash in plain text:
 anyone with the board and a USB cable can read them. Give the board its own or a guest Wi-Fi
