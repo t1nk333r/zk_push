@@ -113,6 +113,16 @@ class TestAttendanceLock(FrappeTestCase):
 		self.act(waiting, lock.APPROVE, PERIOD_MANAGER_USER)
 		self.assertEqual(frappe.db.get_value(lock.REQUEST, waiting.name, "docstatus"), 1)
 
+	def test_after_a_rejection_the_employee_can_send_a_new_request(self):
+		rejected = self.request("2026-10-23")
+		self.act(rejected, lock.SEND, EMPLOYEE_USER)
+		self.act(rejected, lock.REJECT, MANAGER_USER)
+		self.assertEqual(frappe.db.get_value(lock.REQUEST, rejected.name, [lock.STATE_FIELD, "docstatus"]), (lock.REJECTED, 2))
+		self.assertTrue(self.notified(EMPLOYEE_USER, "was rejected"))
+		again = self.request("2026-10-23")  # HRMS refuses requests overlapping an open one
+		self.act(again, lock.SEND, EMPLOYEE_USER)
+		self.assertEqual(frappe.db.get_value(lock.REQUEST, again.name, lock.STATE_FIELD), lock.PENDING_MANAGER)
+
 	def test_no_manager_goes_straight_to_hr(self):
 		frappe.db.set_value("Employee", self.employee, "reports_to", None)
 		doc = self.request("2026-10-22")

@@ -150,6 +150,9 @@ def on_request_update(doc, method=None):
 		notify(hr_users(), _("Justification of {0} for {1} needs HR's decision").format(
 			doc.employee_name, _request_days(doc)), doc)  # fmt: skip
 	elif state == REJECTED:
+		# Closed like a cancelled request: HRMS refuses a request overlapping any open one, so a rejected
+		# draft would stop the employee from sending a new justification for the same days.
+		doc.db_set("docstatus", 2)
 		notify([_employee_user(doc.employee)], _("Your justification for {0} was rejected").format(_request_days(doc)), doc)
 
 
