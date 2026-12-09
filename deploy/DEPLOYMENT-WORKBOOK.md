@@ -1,6 +1,6 @@
-# Deployment workbook: zk_push v0.5.1
+# Deployment workbook: zk_push v0.5.2
 
-A rollout from an older zk_push to v0.5.1 on a test site and a production site that share one bench:
+A rollout from an older zk_push to v0.5.2 on a test site and a production site that share one bench:
 update both, collect punches from the office device with the ESP32 board, and switch on the pay
 period lock and manager approval. Every step is done by you; nothing here runs by itself. Tick each
 box as you go.
@@ -32,9 +32,9 @@ the sites' `compose.yaml`.
 
 ---
 
-## Part A: update the server to v0.5.1
+## Part A: update the server to v0.5.2
 
-Both sites share `apps/zk_push`: checking out v0.5.1 changes the code of both at once, so migrate
+Both sites share `apps/zk_push`: checking out v0.5.2 changes the code of both at once, so migrate
 **both** sites straight after (A5). A site running the new code on an old database fails on the new
 fields. Do it at a quiet time: the restart takes every site offline for a few seconds; devices and
 the board resend what did not get through.
@@ -60,19 +60,19 @@ the board resend what did not get through.
   sudo rm -f /etc/sudoers.d/zk-push-upgrade /home/$BENCH_USER/zk-push-upgrade.sh /home/$BENCH_USER/zk-push-release-signers
   rm -f sites/.zk_push_upgrade_agent sites/.zk_push_upgrade.needs_attention
   ```
-- [ ] **A4. Get v0.5.1.** A release is a tag, not a branch (`git branch -a` never shows it), so
+- [ ] **A4. Get v0.5.2.** A release is a tag, not a branch (`git branch -a` never shows it), so
   fetch it by name. Use the remote name from A1.
   ```bash
   cd apps/zk_push
-  git fetch --depth 1 upstream tag v0.5.1
-  git checkout v0.5.1                          # "detached HEAD" is normal for a tag
+  git fetch --depth 1 upstream tag v0.5.2
+  git checkout v0.5.2                          # "detached HEAD" is normal for a tag
   cd ../..
   ```
   Docker instead: build an image with the release from the image the sites use now (without an
   older zk_push in it), set it on **every** service, then `docker compose up -d`:
   ```bash
-  git clone --depth 1 --branch v0.5.1 https://github.com/t1nk333r/zk_push && cd zk_push
-  docker build -f deploy/Containerfile --build-arg BASE_IMAGE=IMAGE -t IMAGE-zkpush-0.5.1 .
+  git clone --depth 1 --branch v0.5.2 https://github.com/t1nk333r/zk_push && cd zk_push
+  docker build -f deploy/Containerfile --build-arg BASE_IMAGE=IMAGE -t IMAGE-zkpush-0.5.2 .
   ```
 - [ ] **A5. Migrate both sites, then restart.**
   ```bash
@@ -89,8 +89,8 @@ the board resend what did not get through.
   maintenance mode. Excluded, it updates the other apps and leaves zk_push to these steps.
 - [ ] **A7. Check.**
   ```bash
-  bench --site $TEST list-apps                 # zk_push 0.5.1
-  bench --site $PROD list-apps                 # zk_push 0.5.1
+  bench --site $TEST list-apps                 # zk_push 0.5.2
+  bench --site $PROD list-apps                 # zk_push 0.5.2
   curl -s -w "  HTTP %{http_code}\n" https://$TEST/iclock/cdata    # ERROR: invalid SN  HTTP 400
   curl -s -w "  HTTP %{http_code}\n" https://$PROD/iclock/cdata
   ```
@@ -143,8 +143,8 @@ It is set up with the **ESP32 setup tool** (no PlatformIO, no `config.h`).
   reading it: the Python pull agent (`docker compose down` in its folder, or
   `systemctl disable --now zk-pull`), ZKTime software.
 - [ ] **C2. Get the setup tool**: `zk-agent-setup-linux.zip` or `-windows.zip` from the release
-  [esp32-setup-3](https://github.com/t1nk333r/zk_push/releases/tag/esp32-setup-3) (or the copy
-  attached to v0.5.1). Unzip; keep `zk-agent.bin` next to the app.
+  [esp32-setup-4](https://github.com/t1nk333r/zk_push/releases/tag/esp32-setup-4) (or the copy
+  attached to v0.5.2). Unzip; keep `zk-agent.bin` next to the app.
   - Linux: `chmod +x zk-agent-setup`; your user must be in `uucp` (Arch) or `dialout` (Debian/Ubuntu),
     then log out and in.
   - Windows: SmartScreen warns (unsigned app): More info → Run anyway. No port for the board: install
