@@ -152,6 +152,23 @@ class TestAttendanceLock(FrappeTestCase):
 		self.assertFalse(frappe.db.exists(lock.SNAPSHOT, {"employee": self.employee}))
 		self.assertEqual(late(), ["00:15"])
 
+	def test_period_manager_opens_the_time_card_of_an_employee_with_a_shift(self):
+		from frappe.desk.query_report import run
+
+		if not frappe.db.exists("Shift Type", SHIFT):
+			frappe.get_doc({"doctype": "Shift Type", "name": SHIFT, "start_time": "08:00:00", "end_time": "17:00:00"}).insert()
+		frappe.get_doc(
+			{"doctype": "Attendance", "employee": self.employee, "company": COMPANY, "attendance_date": "2026-10-09",
+				"status": "Present", "shift": SHIFT, "in_time": "2026-10-09 08:00:00", "out_time": "2026-10-09 17:00:00"}
+		).submit()  # fmt: skip
+		frappe.set_user(PERIOD_MANAGER_USER)
+		try:
+			# Through the report runner, as the desk calls it: it checks read access to the linked doctypes.
+			result = run("ZK Time Card", filters={"employee": self.employee, "from_date": "2026-10-09", "to_date": "2026-10-09"})
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual([r["shift"] for r in result["result"] if r.get("attendance")], [SHIFT])
+
 	def test_hr_decision_after_the_lock_reaches_the_frozen_time_card(self):
 		frappe.get_doc(
 			{"doctype": "Attendance", "employee": self.employee, "company": COMPANY, "attendance_date": "2026-10-07",
