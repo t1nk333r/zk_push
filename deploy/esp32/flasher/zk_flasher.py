@@ -46,13 +46,15 @@ from urllib.parse import urlparse
 
 # The setup tool's release: GitHub release esp32-setup-<VERSION>. Bump it, update RELEASE.md and
 # push the tag to publish one (CI checks that they match).
-VERSION = 3
+VERSION = 4
 COPYRIGHT = "Copyright (c) 2026 Abdulrahman Aloqayli"
 REPO = "t1nk333r/zk_push"
 CHECKSUMS = "zk-agent-setup-SHA256SUMS"
 # Must match SETTINGS_VERSION in firmware/src/settings.cpp.
 SETTINGS_VERSION = 1
 NAMESPACE = "zkcfg"
+# The zkcfg partition is 32 KB, NVS keeps a page for itself and the other settings need some room.
+MAX_ROOT_CA = 24000
 CHIP = "esp32"
 BAUD = "460800"
 TABLE_OFFSET, TABLE_SIZE = 0x8000, 0xC00
@@ -125,14 +127,18 @@ def validate(s):
 	"""Returns a list of problems, empty when the settings can be written."""
 	problems = []
 	url = urlparse(s.site_url)
-	if url.scheme != "https" or not url.hostname:
+	# Exactly "https://": the firmware picks TLS with a case-sensitive prefix test.
+	if not s.site_url.startswith("https://") or not url.hostname:
 		problems.append("Site address must start with https:// (over http the device serial, its only credential, travels in clear text).")
 	if "BEGIN CERTIFICATE" not in s.root_ca:
 		problems.append("No root certificate: press Get certificate.")
+	elif len(s.root_ca.encode()) > MAX_ROOT_CA:
+		problems.append("These certificates do not fit on the board (about 24 KB): load only the site's root certificates, not a whole system bundle.")
 	if not 1 <= len(s.wifi_ssid.encode()) <= 32:
 		problems.append("Wi-Fi network name must be 1 to 32 bytes.")
-	if s.wifi_password and not (8 <= len(s.wifi_password) <= 63 or re.fullmatch(r"[0-9a-fA-F]{64}", s.wifi_password)):
-		problems.append("Wi-Fi password must be 8 to 63 characters (or empty for an open network).")
+	pw = s.wifi_password
+	if pw and not (8 <= len(pw) and len(pw.encode()) <= 63 or re.fullmatch(r"[0-9a-fA-F]{64}", pw)):
+		problems.append("Wi-Fi password must be 8 to 63 characters, at most 63 bytes (non-English letters take 2 or more), or empty for an open network.")
 	if not s.device_host or not re.fullmatch(r"[A-Za-z0-9.-]+", s.device_host):
 		problems.append("Device IP is missing or not an address.")
 	if not 1 <= s.device_port <= 65535:
@@ -191,6 +197,9 @@ def flash_regions(image, table, settings_bin, resend):
 	if image:
 		if len(image) > zkcfg.offset:
 			raise ValueError("the firmware image overlaps the settings partition")
+		app = table.get("app0")
+		if app and len(image) <= app.offset:
+			raise ValueError("the firmware image is cut short (it ends before the app): download zk-agent.bin again")
 		regions.append((0, image[: nvs.offset]))
 		if len(image) > nvs.end:
 			regions.append((nvs.end, image[nvs.end :]))
@@ -315,7 +324,9 @@ def saved_wifi_password(ssid):
 		out = _run(f'netsh wlan show profile name="{ssid}" key=clear')
 		m = re.search(r"Key Content\s*:\s*(.*)", out)
 		return m.group(1).strip() if m else ""
-	return _run(["nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", "id", ssid], timeout=5).strip()
+	# -e no: by default nmcli writes ":" as "\:" and "\" as "\\". No strip: spaces can be part of it.
+	return _run(["nmcli", "-e", "no", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", "id", ssid],
+		timeout=5).removesuffix("\n")  # fmt: skip
 
 
 # --- Board --------------------------------------------------------------------------------------

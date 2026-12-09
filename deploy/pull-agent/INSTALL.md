@@ -11,7 +11,9 @@ Run it on an always-on machine on the same network as the device. It needs to re
 1. On the device, note the IP (Menu → COMM. → Ethernet) and make it static. Note the Comm Key
    (COMM. → PC Connection) if one is set.
 2. On the site, the device appears under **ZK Device** after the agent's first run. Set
-   *Ignore Punches Before*, then tick **Enabled**. Until then the agent logs `HTTP 403`.
+   *Ignore Punches Before*, set **Allowed IP Addresses** to the public address of the machine
+   running the agent (the site sees the agent, not the device), or tick **Accept from any
+   address**, then tick **Enabled**. Until then the agent logs `HTTP 403`.
 3. To skip old years entirely, set `SINCE=2026` in `.env` (or `--since 2026`): punches before it
    are never sent. The device's whole log is still read over the LAN each run; only the upload
    is limited.

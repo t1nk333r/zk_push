@@ -212,3 +212,47 @@ class TestAttendanceLock(FrappeTestCase):
 			lock.set_locked_through("2026-10-15")
 		self.assertEqual(lock.set_locked_through("2026-10-16"), date(2026, 10, 16))
 		self.assertIsNone(lock.set_locked_through(None))
+
+	def test_requester_cannot_pick_the_approver_or_change_a_sent_request(self):
+		from frappe.client import save, submit
+
+		doc = self.request("2026-10-24")
+		frappe.set_user(EMPLOYEE_USER)
+		try:
+			# A REST save that sends it with the employee as their own approver.
+			forged = {**frappe.get_doc(lock.REQUEST, doc.name).as_dict(), lock.STATE_FIELD: lock.PENDING_MANAGER,
+				lock.APPROVER_FIELD: EMPLOYEE_USER}  # fmt: skip
+			save(frappe.as_json(forged))
+			self.assertEqual(frappe.db.get_value(lock.REQUEST, doc.name, lock.APPROVER_FIELD), MANAGER_USER)
+			with self.assertRaises(frappe.PermissionError):
+				submit(frappe.get_doc(lock.REQUEST, doc.name).as_dict())
+			with self.assertRaisesRegex(frappe.ValidationError, "already sent"):
+				save(frappe.as_json({**frappe.get_doc(lock.REQUEST, doc.name).as_dict(), "to_date": "2026-10-25"}))
+		finally:
+			frappe.set_user("Administrator")
+		self.act(doc, lock.APPROVE, MANAGER_USER)
+		self.assertEqual(frappe.db.get_value(lock.REQUEST, doc.name, "docstatus"), 1)
+
+	def test_frozen_time_card_keeps_live_rows_of_employees_without_a_saved_card(self):
+		attendance = {"doctype": "Attendance", "company": COMPANY, "status": "Present"}
+		frappe.get_doc({**attendance, "employee": self.employee, "attendance_date": "2026-10-05"}).submit()
+		lock.close(date(2026, 10, 16))
+		# Entered after the close (a late onboarding): nobody saved a card for them. An employee who
+		# existed at the close has a card even without Attendance (the days not marked).
+		late = make_employee("zk_lock_late@example.com", company=COMPANY, date_of_joining="2026-10-01")
+		frappe.get_doc({**attendance, "employee": late, "attendance_date": "2026-10-06"}).submit()
+		rows = execute({"company": COMPANY, "from_date": "2026-10-01", "to_date": "2026-10-10"})[1]
+		days = {(r["employee"], str(r["attendance_date"])) for r in rows if r.get("attendance")}
+		self.assertIn((self.employee, "2026-10-05"), days)
+		self.assertIn((late, "2026-10-06"), days)
+
+	def test_period_settings_that_would_break_saved_cards_are_refused(self):
+		settings = frappe.get_doc(lock.SETTINGS)
+		settings.lock_after_days = 0  # would close a period while its last day is still going
+		with self.assertRaisesRegex(frappe.ValidationError, "1 to 27"):
+			settings.save()
+		lock.close(date(2026, 10, 16))
+		settings = frappe.get_doc(lock.SETTINGS)
+		settings.period_end_day = 20  # new periods would overlap the saved cards
+		with self.assertRaisesRegex(frappe.ValidationError, "Reopen"):
+			settings.save()

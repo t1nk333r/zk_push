@@ -45,6 +45,8 @@ ATTENDANCE_DOCTYPES = (
 # Looked up from those forms (link fields, filters): read only, not System Manager's full rights.
 LOOKUP_DOCTYPES = ("Company", "Branch", "Department", "Designation", "Employment Type", "Employee Grade")
 LOOKUP_RIGHTS = ("select", "read", "report")
+# Whose read to copy for those: ERPNext gives Designation only to HR User (and Company not to HR Manager).
+LOOKUP_SOURCES = (*SOURCE_ROLES, "HR User")
 ATTENDANCE_REPORTS = (
 	"Monthly Attendance Sheet",
 	"Shift Attendance",
@@ -54,13 +56,14 @@ ATTENDANCE_REPORTS = (
 )
 # The Attendance Period Manager may decide justifications (as HR Manager does) and look at what
 # they cover; nothing else in HRMS. Shift Type: the ZK Time Card links to it, and Frappe's report
-# runner refuses a report whose linked doctypes the user cannot read.
+# runner refuses a report whose linked doctypes the user cannot read. Attendance write and cancel:
+# cancelling an approved request cancels its Attendance as the same user.
 PERIOD_MANAGER_GRANTS = {
-	"Attendance Request": ("HR Manager", rights),
-	"Attendance": ("HR Manager", LOOKUP_RIGHTS),
-	"Employee": ("HR Manager", LOOKUP_RIGHTS),
-	"Shift Type": ("HR Manager", LOOKUP_RIGHTS),
-	**{doctype: ("HR Manager", LOOKUP_RIGHTS) for doctype in LOOKUP_DOCTYPES},
+	"Attendance Request": (("HR Manager",), rights),
+	"Attendance": (("HR Manager",), (*LOOKUP_RIGHTS, "write", "cancel")),
+	"Employee": (("HR Manager",), LOOKUP_RIGHTS),
+	"Shift Type": (("HR Manager",), LOOKUP_RIGHTS),
+	**{doctype: (LOOKUP_SOURCES, LOOKUP_RIGHTS) for doctype in LOOKUP_DOCTYPES},
 }
 PERIOD_MANAGER_REPORTS = ("Monthly Attendance Sheet",)
 
@@ -84,13 +87,13 @@ def setup():
 			_grant(doctype, rights)
 	for doctype in LOOKUP_DOCTYPES:
 		if frappe.db.exists("DocType", doctype):
-			_grant(doctype, LOOKUP_RIGHTS)
+			_grant(doctype, LOOKUP_RIGHTS, sources=LOOKUP_SOURCES)
 	for report in ATTENDANCE_REPORTS:
 		if frappe.db.exists("Report", report):
 			_allow_report(report)
-	for doctype, (source, allowed) in PERIOD_MANAGER_GRANTS.items():
+	for doctype, (sources, allowed) in PERIOD_MANAGER_GRANTS.items():
 		if frappe.db.exists("DocType", doctype):
-			_grant(doctype, allowed, role=PERIOD_MANAGER, sources=(source,))
+			_grant(doctype, allowed, role=PERIOD_MANAGER, sources=sources)
 	for report in PERIOD_MANAGER_REPORTS:
 		if frappe.db.exists("Report", report):
 			_allow_report(report, role=PERIOD_MANAGER)
@@ -142,8 +145,11 @@ def _allow_report(report: str, role: str = IT):
 	if not name:
 		doc.report = report
 		doc.ref_doctype = frappe.db.get_value("Report", report, "ref_doctype")
+		# Report JSONs are imported without link checks, so they can name roles this site lacks; saving
+		# those in a Custom Role would fail the migrate.
 		for existing in frappe.get_all("Has Role", filters={"parent": report, "parenttype": "Report"}, pluck="role"):
-			doc.append("roles", {"role": existing})
+			if frappe.db.exists("Role", existing):
+				doc.append("roles", {"role": existing})
 	if role not in {r.role for r in doc.roles}:
 		doc.append("roles", {"role": role})
 		doc.save(ignore_permissions=True)

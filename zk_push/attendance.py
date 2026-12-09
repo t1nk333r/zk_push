@@ -64,8 +64,8 @@ def validate(doc, method=None):
 
 def on_submit(doc, method=None):
 	if doc.get(FIELD):
-		missing = _("clock out") if doc.in_time else _("clock in")
-		doc.add_comment("Comment", _("One punch: no {0}. HR needs to check this day.").format(missing))
+		# No direction: with alternating entries HRMS stores a lone evening punch as the clock in.
+		doc.add_comment("Comment", _("One punch: only one clock in/out. HR needs to check this day."))
 
 
 def request_days(doc) -> list:
@@ -127,11 +127,12 @@ def on_leave_application_submit(doc, method=None):
 def flag_half_day_leave():
 	"""Hourly: flag the one-punch days on half-day leave. HRMS creates that Attendance with
 	ignore_validate when the leave is approved, and auto attendance later writes the punches into it
-	with db.set_value: validate never runs on it. Only the last RESYNC_DAYS days."""
+	with db.set_value: validate never runs on it. Only rows changed in the last RESYNC_DAYS days (the
+	punches can be written long after the day when shift processing catches up)."""
 	frappe.db.sql(
 		f"""update `tabAttendance` set `{FIELD}` = 1
 		where docstatus = 1 and status = 'Half Day' and leave_type is not null and leave_type != ''
-		and `{FIELD}` = 0 and attendance_date >= %s
+		and `{FIELD}` = 0 and modified >= %s
 		and (attendance_request is null or attendance_request = '')
 		and (amended_from is null or amended_from = '')
 		and ((in_time is null) != (out_time is null))""",

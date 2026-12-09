@@ -75,10 +75,12 @@ git clone https://github.com/t1nk333r/zk_push && cd zk_push
 docker build -f deploy/Containerfile --build-arg BASE_IMAGE=my-erpnext:v15 -t my-erpnext:v15-zkpush .
 ```
 
-Set the new image on every service, then:
+Set the new image on every service, then add the app to the bench's app list (it lives on the `sites`
+volume, which keeps its old copy) and install it:
 
 ```bash
 docker compose up -d
+docker compose exec backend sh -c 'grep -qx zk_push sites/apps.txt || echo zk_push >> sites/apps.txt'
 docker compose exec backend bench --site <your-site> install-app zk_push
 docker compose restart backend queue-short queue-long scheduler
 ```
@@ -347,8 +349,9 @@ Pick one:
   `tools/zk_pull_<ip>.json`. On Windows, run it with `--once` from Task Scheduler every few minutes.
 
 On its first run the device appears under **ZK Device** as *New - Not Enabled*, and the agent logs
-HTTP 403 until you enable it. Set *Ignore Punches Before*, tick **Enabled**, and the next run sends
-the history.
+HTTP 403 until you enable it. Set *Ignore Punches Before*, set **Allowed IP Addresses** to the public
+address of the machine running the agent (or tick **Accept from any address**), tick **Enabled**, and
+the next run sends the history.
 
 Compared with push, punches arrive every `--interval` seconds (default 120), the device shows online
 only while the agent runs, and device commands are not delivered.
@@ -416,8 +419,8 @@ Present with a clock in and no clock out. To fix such days:
 ### One Punch days
 
 HRMS marks a day with only a clock in, or only a clock out, as **Absent**. ZK Push ticks
-**One Punch** on that Attendance and comments *"One punch: no clock out. HR needs to check this
-day."* HR filters the Attendance list on **One Punch = Yes**. If the employee worked, approve an
+**One Punch** on that Attendance and comments *"One punch: only one clock in/out. HR needs to check
+this day."* HR filters the Attendance list on **One Punch = Yes**. If the employee worked, approve an
 **Attendance Request** for the day; it turns Present and the flag clears.
 
 ### Pay period lock and manager approval
@@ -548,7 +551,7 @@ Ramadan hours.
 | HR Manager | Devices, punches, mapping, the safe device commands and the reports; Attendance, checkins, shifts and leave in HRMS |
 | HR User | Reads punches and the ZK Time Card |
 | IT | Both of the first two: what System Manager may do in ZK Push, and what System Manager or HR Manager may do on Employee, Employee Checkin, Attendance, Attendance Request, Employee Attendance Tool, Shift Type, Shift Assignment, Shift Request, Shift Location, Leave Application, Leave Allocation, Leave Type, Leave Period, Holiday List and HR Settings, plus the HRMS attendance and leave reports. Company, Branch, Department, Designation, Employment Type and Employee Grade are read only |
-| Attendance Period Manager | Decides Attendance Requests (as HR Manager), including those sent to HR after a period closed; changes and reopens closed periods; reads Attendance, employees and the ZK Time Card |
+| Attendance Period Manager | Decides and cancels Attendance Requests (as HR Manager), including those sent to HR after a period closed; changes and reopens closed periods; reads employees and the ZK Time Card, and reads and cancels Attendance (cancelling an approved request cancels its Attendance) |
 
 Tick **IT** on a user (User → Roles) to give it to them; the migrate creates the role. Each migrate
 sets IT's rights on those HRMS doctypes again from what System Manager and HR Manager have there, so

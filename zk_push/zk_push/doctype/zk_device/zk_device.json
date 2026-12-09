@@ -157,7 +157,7 @@
    "fieldname": "debug_logging",
    "fieldtype": "Check",
    "label": "Debug Logging",
-   "description": "Record every request from this device in ZK Request Log (kept 7 days). Failed requests are always recorded. Turn off once the device works: it polls every few seconds."
+   "description": "Record every request from this device in ZK Request Log (kept 7 days). With this off, a failed request from an enabled device at an allowed address is still recorded; refusals (device not enabled, address not allowed) are not. Turn off once the device works: it polls every few seconds."
   },
   {
    "collapsible": 1,

@@ -159,6 +159,9 @@ class TestProtocol(unittest.TestCase):
 		self.assertTrue(protocol.ip_allowed("203.0.113.5", ""))
 		self.assertTrue(protocol.ip_allowed(None, None))
 		self.assertFalse(protocol.ip_allowed("203.0.113.5", "junk"))  # a typo must not open it to all
+		# Separators alone limit nothing: the device must not count as having a list (enable, credentials).
+		self.assertFalse(protocol.has_allowed_ips(" ,\n, "))
+		self.assertTrue(protocol.has_allowed_ips("junk"))
 
 	def test_mask_secrets(self):
 		body = "USER PIN=5\tName=Card Holder\tPasswd=1234\tCard=99\r\nFP PIN=5\tTMP=QUJD\n"

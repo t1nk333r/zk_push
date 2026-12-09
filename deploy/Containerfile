@@ -9,8 +9,11 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
 COPY --chown=frappe:frappe . /home/frappe/frappe-bench/apps/zk_push
+# apps.txt lists the bench's apps: install-app refuses an app missing from it, and hooks load only for
+# listed apps. An existing sites volume keeps its own copy (see the README).
 RUN cd /home/frappe/frappe-bench \
 	&& rm -rf apps/zk_push/deploy apps/zk_push/tools apps/zk_push/.git \
+	&& (grep -qx zk_push sites/apps.txt || echo zk_push >> sites/apps.txt) \
 	&& env/bin/pip install --no-cache-dir flit_core==3.12.0 \
 	&& env/bin/pip install --no-cache-dir --no-build-isolation -e apps/zk_push \
 	&& env/bin/python -c "import zk_push.iclock"

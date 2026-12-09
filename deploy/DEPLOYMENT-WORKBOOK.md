@@ -182,8 +182,10 @@ It is set up with the **ESP32 setup tool** (no PlatformIO, no `config.h`).
 - [ ] **C4. Enable the device on the site.** On first contact the site registers it as *disabled*.
   In the desk, **ZK Device** → the new device (named after its serial number):
   - **Ignore Punches Before**: the first date to import (a second guard after *Send punches from*);
-  - **Allowed IP Addresses**: the office's public address, shown as *Last IP* on the form (or tick
-    **Accept from any address**; the site refuses to enable a device without one of the two);
+  - **Allowed IP Addresses**: the office's public address. Confirm it yourself (from a computer in
+    the office, open a "what is my IP" page): *Last IP* on the form shows the last address that used
+    this serial number, and anyone who knows the serial can set it. Or tick **Accept from any
+    address**; the site refuses to enable a device without one of the two;
   - **Checkin Log Type**: *From Device Status* sets IN / OUT from the key pressed; *Leave Blank*
     lets the Shift Type alternate;
   - **Latitude / Longitude**: only if geolocation tracking is on (B2);

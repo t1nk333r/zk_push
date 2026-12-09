@@ -232,7 +232,7 @@ SIMPLE_COMMANDS = {
 }
 # Actions that change or delete data on the device, or open a door.
 ADMIN_ACTIONS = ("set_user", "delete_user", "enroll_fingerprint", "open_door", "clear_log")
-DEVICE_PIN_RE = re.compile(r"[A-Za-z0-9]{1,24}")
+DEVICE_PIN_RE = re.compile(r"[A-Za-z0-9_-]{1,24}")
 DIGITS_RE = re.compile(r"[0-9]{0,10}")
 DEVICE_NAME_MAX = 24
 ADMIN_PRIVILEGE = 14
@@ -339,10 +339,20 @@ def is_reupload_command(command: str) -> bool:
 	return REUPLOAD_RE.fullmatch(command or "") is not None
 
 
+def allowed_entries(allowed: str | None) -> list[str]:
+	"""The entries of an Allowed IP Addresses value (separated by commas, spaces or lines)."""
+	return [e for e in re.split(r"[\s,]+", allowed or "") if e]
+
+
+def has_allowed_ips(allowed: str | None) -> bool:
+	"""Whether the value limits the addresses at all ("," or blank lines alone allow any address)."""
+	return bool(allowed_entries(allowed))
+
+
 def ip_allowed(ip: str | None, allowed: str | None) -> bool:
-	"""Whether `ip` matches one of the addresses or networks in `allowed` (separated by commas,
-	spaces or lines). An empty list allows any address; an unreadable entry matches nothing."""
-	entries = [e for e in re.split(r"[\s,]+", allowed or "") if e]
+	"""Whether `ip` matches one of the addresses or networks in `allowed`. An empty list allows any
+	address; an unreadable entry matches nothing."""
+	entries = allowed_entries(allowed)
 	if not entries:
 		return True
 	try:

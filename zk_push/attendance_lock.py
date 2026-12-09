@@ -24,7 +24,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, get_datetime, getdate, now_datetime, to_timedelta, today
+from frappe.utils import add_days, cstr, get_datetime, getdate, now_datetime, to_timedelta, today
 
 from zk_push import periods, roles
 
@@ -41,6 +41,10 @@ SEND, APPROVE, REJECT = "Send for Approval", "Approve", "Reject"
 REMINDER_HOUR = 9
 # Who gets the justifications the managers did not decide.
 HR_ROLES = ("HR Manager", roles.PERIOD_MANAGER)
+# What a manager approves. Once sent, only HR may change it (the workflow's allow_edit is enforced in
+# the form only; a REST save would otherwise change the days after the manager saw them).
+REQUEST_CONTENT = ("employee", "from_date", "to_date", "half_day", "half_day_date", "reason", "explanation",
+	"shift", "include_holidays")  # fmt: skip
 
 CUSTOM_FIELDS = {
 	REQUEST: [
@@ -78,7 +82,8 @@ def settings():
 	for field in ("locked_through", "last_auto_close", "last_reminder"):
 		s[field] = getdate(raw[field]) if raw.get(field) else None
 	s.end_day = min(max(int(raw.get("period_end_day") or 16), 1), 28)
-	s.after_days = max(int(2 if raw.get("lock_after_days") in (None, "") else raw["lock_after_days"]), 0)
+	# At least 1: a period closed on its own last day would lose that day (its Attendance comes later).
+	s.after_days = max(int(2 if raw.get("lock_after_days") in (None, "") else raw["lock_after_days"]), 1)
 	return s
 
 
@@ -132,8 +137,18 @@ def check_lock(doc, method=None):
 
 def validate_request(doc, method=None):
 	check_lock(doc)
-	if doc.docstatus == 0 and doc.get(STATE_FIELD) in (None, "", DRAFT):
+	before = None if doc.is_new() else doc.get_doc_before_save()
+	if doc.docstatus == 0 and (before.get(STATE_FIELD) if before else None) in (None, "", DRAFT):
+		# Set from Reports To on every save of a draft, including the one that sends it: the field is read
+		# only in the form, not on the server, so a value sent by the client must never pick the approver.
 		doc.set(APPROVER_FIELD, approver_for(doc.employee))
+	elif before:
+		doc.set(APPROVER_FIELD, before.get(APPROVER_FIELD))
+		# cstr: a REST save sends dates and checks as text, the saved document has date and int.
+		if doc.docstatus == 0 and not roles.can_change_closed_period() and any(
+			cstr(doc.get(f)) != cstr(before.get(f)) for f in REQUEST_CONTENT
+		):
+			frappe.throw(_("This justification was already sent. Only HR can change it now."), title=_("Not Allowed"))
 
 
 def on_request_update(doc, method=None):
@@ -147,7 +162,7 @@ def on_request_update(doc, method=None):
 		notify([doc.get(APPROVER_FIELD)], _("{0} asks you to approve a justification for {1}").format(
 			doc.employee_name, _request_days(doc)), doc)  # fmt: skip
 	elif state == PENDING_HR:
-		notify(hr_users(), _("Justification of {0} for {1} needs HR's decision").format(
+		notify(hr_users([doc]), _("Justification of {0} for {1} needs HR's decision").format(
 			doc.employee_name, _request_days(doc)), doc)  # fmt: skip
 	elif state == REJECTED:
 		# Closed like a cancelled request: HRMS refuses a request overlapping any open one, so a rejected
@@ -219,12 +234,17 @@ def request_list(**filters):
 	return "/app/attendance-request?" + urlencode(filters)
 
 
-def hr_users():
+def hr_users(docs=()):
+	"""Enabled HR users; given documents, only those who may read at least one (User Permissions can
+	limit an HR user to a company, and a notification names the employee)."""
 	users = frappe.get_all(
 		"Has Role", filters={"role": ("in", HR_ROLES), "parenttype": "User"}, pluck="parent", distinct=True
 	)
-	return frappe.get_all("User", filters={"name": ("in", users or [""]), "enabled": 1, "user_type": "System User"},
+	users = frappe.get_all("User", filters={"name": ("in", users or [""]), "enabled": 1, "user_type": "System User"},
 		pluck="name")  # fmt: skip
+	if not docs:
+		return users
+	return [u for u in users if any(frappe.has_permission(REQUEST, "read", d, user=u) for d in docs)]
 
 
 def remind(day=None):
@@ -238,7 +258,7 @@ def remind(day=None):
 		"Attendance",
 		filters={"docstatus": 1, "attendance_date": ("between", [start, end])},
 		or_filters={"status": "Absent", "zk_one_punch": 1},
-		fields=["employee", "attendance_date"],
+		fields=["employee", "attendance_date", "leave_type"],
 		order_by="attendance_date",
 	)
 	waiting = frappe.get_all(
@@ -252,11 +272,14 @@ def remind(day=None):
 	sent = [r for r in waiting if r.get(STATE_FIELD) in pending]
 	by_employee = {}
 	for row in open_days:
+		if row.leave_type:
+			continue  # half-day leave: HRMS skips leave days, so a justification cannot clear it
 		day_ = getdate(row.attendance_date)
 		if any(r.employee == row.employee and getdate(r.from_date) <= day_ <= getdate(r.to_date) for r in sent):
 			continue  # already justified, waiting for a decision
-		by_employee.setdefault(row.employee, []).append(day_)
+		by_employee.setdefault(row.employee, set()).add(day_)  # a day with two shifts counts once
 	for employee, days in by_employee.items():
+		days = sorted(days)
 		notify(
 			[_employee_user(employee)],
 			_("{0} day(s) need a justification before the period closes on {1}").format(len(days), locks_on),
@@ -354,19 +377,24 @@ def escalate(through):
 		filters={"docstatus": 0, STATE_FIELD: PENDING_MANAGER, "from_date": ("<=", through)},
 		pluck="name",
 	)
+	docs = []
 	for name in names:
 		# Not a workflow transition: nobody acted, the deadline passed. db_set skips the period check.
 		doc = frappe.get_doc(REQUEST, name)
 		doc.db_set(STATE_FIELD, PENDING_HR)
 		doc.add_comment("Workflow", _("{0}: the manager did not decide before the period closed").format(_(PENDING_HR)))
-	if names:
-		notify(
-			hr_users(),
-			_("{0} justification(s) were not decided by the managers before the period closed and need HR's decision").format(
-				len(names)
-			),
-			link=request_list(**{STATE_FIELD: PENDING_HR}),
-		)
+		docs.append(doc)
+	# Each HR user hears only of the requests they may read (User Permissions can limit them to a company).
+	for user in hr_users():
+		count = sum(1 for d in docs if frappe.has_permission(REQUEST, "read", d, user=user))
+		if count:
+			notify(
+				[user],
+				_("{0} justification(s) were not decided by the managers before the period closed and need HR's decision").format(
+					count
+				),
+				link=request_list(**{STATE_FIELD: PENDING_HR}),
+			)
 
 
 # --- Frozen time cards ---------------------------------------------------------------------------
@@ -385,7 +413,9 @@ def snapshot(period_from, period_to, employee=None):
 		employees.setdefault(r.employee, ([], []))[0].append(r)
 	for r in not_marked:
 		employees.setdefault(r["employee"], ([], []))[1].append(r)
-	stale = {"period_from": filters.from_date, "period_to": filters.to_date}
+	# Every saved card overlapping this period goes, not only one with the same dates: two cards for the
+	# same days would show each day twice in the report.
+	stale = {"period_from": ("<=", filters.to_date), "period_to": (">=", filters.from_date)}
 	if employee:
 		stale["employee"] = employee
 	frappe.db.delete(SNAPSHOT, stale)
@@ -409,13 +439,15 @@ class Frozen:
 	"""The saved time card inputs for the closed days a report covers."""
 
 	def __init__(self, ranges, attendance, not_marked):
-		self.ranges = ranges  # [(period_from, period_to)] that have snapshots
+		self.ranges = ranges  # {employee: [(period_from, period_to)]} that have a saved card
 		self.attendance = attendance
 		self.not_marked = not_marked
 
-	def covers(self, day) -> bool:
+	def covers(self, employee, day) -> bool:
+		"""Whether the employee's saved card replaces their live rows on `day`. An employee with no saved
+		card for a closed day (e.g. periods closed before the lock was switched on) keeps the live rows."""
 		day = getdate(day)
-		return any(start <= day <= end for start, end in self.ranges)
+		return any(start <= day <= end for start, end in self.ranges.get(employee, ()))
 
 
 def frozen(filters):
@@ -425,21 +457,22 @@ def frozen(filters):
 	if not through or filters.from_date > through:
 		return None
 	last = min(filters.to_date, through)
-	period = {"period_from": ("<=", last), "period_to": (">=", filters.from_date)}
-	ranges = [
-		(getdate(a), getdate(b))
-		for a, b in frappe.get_all(SNAPSHOT, filters=period, fields=["period_from", "period_to"], distinct=True, as_list=True)
-	]
-	if not ranges:
-		return None
-	conditions = dict(period)
+	conditions = {"period_from": ("<=", last), "period_to": (">=", filters.from_date)}
 	if filters.employee:
 		conditions["employee"] = filters.employee
 	if filters.company:
 		conditions["company"] = filters.company
-	attendance, not_marked = [], []
-	for snap in frappe.get_list(SNAPSHOT, filters=conditions, fields=["attendance", "shifts", "not_marked"],
-		limit_page_length=0):  # fmt: skip
+	snaps = frappe.get_list(
+		SNAPSHOT,
+		filters=conditions,
+		fields=["employee", "period_from", "period_to", "attendance", "shifts", "not_marked"],
+		limit_page_length=0,
+	)
+	if not snaps:
+		return None
+	ranges, attendance, not_marked = {}, [], []
+	for snap in snaps:
+		ranges.setdefault(snap.employee, []).append((getdate(snap.period_from), getdate(snap.period_to)))
 		shifts = {k: _shift(v) for k, v in json.loads(snap.shifts or "{}").items()}
 		for raw in json.loads(snap.attendance or "[]"):
 			r = _attendance(raw)
@@ -494,7 +527,7 @@ def setup_workflow(active: bool):
 				ignore_permissions=True
 			)
 	employees = [r for r in ("Employee", "Employee Self Service") if frappe.db.exists("Role", r)]
-	submitters = [*employees, "HR User", "HR Manager"]
+	submitters = [r for r in (*employees, "HR User", "HR Manager") if frappe.db.exists("Role", r)]
 	hr = [r for r in roles.LOCK_ROLES if frappe.db.exists("Role", r)]
 	states = [{"state": DRAFT, "doc_status": "0", "allow_edit": r} for r in submitters]
 	states += [

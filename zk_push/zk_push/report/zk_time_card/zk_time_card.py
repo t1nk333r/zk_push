@@ -67,7 +67,7 @@ def execute(filters=None):
 	# Closed periods show what was saved when they closed (attendance_lock), not the current data.
 	frozen = attendance_lock.frozen(filters)
 	if frozen:
-		rows = [r for r in rows if not frozen.covers(r.attendance_date)] + frozen.attendance
+		rows = [r for r in rows if not frozen.covers(r.employee, r.attendance_date)] + frozen.attendance
 		rows.sort(key=lambda r: (r.employee, r.attendance_date))
 	unpaid_leave = unpaid_shares()
 
@@ -84,7 +84,7 @@ def execute(filters=None):
 	if cint(filters.not_marked):
 		missing = not_marked_rows(filters, rows)
 		if frozen:
-			missing = [r for r in missing if not frozen.covers(r["attendance_date"])] + frozen.not_marked
+			missing = [r for r in missing if not frozen.covers(r["employee"], r["attendance_date"])] + frozen.not_marked
 		for row in missing:
 			for field in DURATIONS:
 				row[field] = show(0)

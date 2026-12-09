@@ -2,6 +2,10 @@ Setup tool for the ESP32 pull agent: flashes a board with the firmware and its s
 
 **Download** `zk-agent-setup-windows.zip` (Windows) or `zk-agent-setup-linux.zip` (Linux), unzip, and keep `zk-agent.bin` next to the app. Instructions: `README.md` in the zip.
 
+**New in version 4**
+- A saved Wi-Fi password with `:` or `\` in it is filled in correctly on Linux (version 3 wrote it to the board with extra `\` characters, so the board could not join the network).
+- Refuses a Wi-Fi password longer than 63 bytes (Arabic and other non-English letters take 2 or more bytes each), a site address written `HTTPS://` in capitals (the board would not use HTTPS), certificate files too large for the board, and a cut-short `zk-agent.bin` (version 3 flashed it and reported success, leaving a board that does not start).
+
 **New in version 3**
 - Linux: *Get certificate* and *Check for updates* work on Arch, Fedora, openSUSE and other distributions that are not Debian or Ubuntu. Version 2 failed there with `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`, because the app's built-in OpenSSL looked for this computer's trusted certificates only where Debian keeps them. Version 2 cannot download version 3 on those systems for the same reason: replace it by hand, or start it once as `SSL_CERT_FILE=/etc/ssl/cert.pem ./zk-agent-setup` and use *Check for updates*.
 

@@ -37,9 +37,9 @@ class ZKDeviceCommand(Document):
 		safe = self.command in SAFE_COMMANDS or protocol.is_reupload_command(self.command)
 		if not safe and not is_admin():
 			frappe.throw(_("Only System Managers and IT can send custom commands."))
-		if CREDENTIAL_RE.search(self.command) and not (
-			frappe.db.get_value("ZK Device", self.device, "allowed_ips") or ""
-		).strip():
+		if CREDENTIAL_RE.search(self.command) and not protocol.has_allowed_ips(
+			frappe.db.get_value("ZK Device", self.device, "allowed_ips")
+		):
 			# Whoever knows the serial can poll for it from anywhere and get the password or card number.
 			frappe.throw(
 				_(

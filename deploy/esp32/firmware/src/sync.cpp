@@ -46,9 +46,11 @@ struct Progress {
 	bool save() const {
 		Preferences p;
 		if (!p.begin("zkpull", false)) return false;
-		const bool ok = p.putString("site", settings.site_url) == settings.site_url.length() &&
-			p.putUInt("next", next) && p.putUInt("fp_time", fp_time) &&
-			p.putString("fp_pin", fp_pin) == strlen(fp_pin);
+		// The site last: cut off midway, a new site with the old position would skip the punches the
+		// old site already had; the old site with a new position only sends some again.
+		const bool ok = p.putUInt("next", next) && p.putUInt("fp_time", fp_time) &&
+			p.putString("fp_pin", fp_pin) == strlen(fp_pin) &&
+			p.putString("site", settings.site_url) == settings.site_url.length();
 		p.end();
 		return ok;
 	}

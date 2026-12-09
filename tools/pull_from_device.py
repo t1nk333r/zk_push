@@ -43,6 +43,9 @@ from backfill_from_device import (
 )
 
 OVERLAP = timedelta(days=1)
+# Below the site's one-day limit (protocol.MAX_PUNCH_AHEAD, on the site's clock): the site acknowledges
+# a punch it drops for being too far ahead, so one sent at the limit would be marked sent and lost.
+SEND_AHEAD = timedelta(hours=12)
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
@@ -86,7 +89,7 @@ def sync(args, state_path) -> bool:
 	serial, records, users = read_device(args.device_ip, args.comm_key)
 	status, text = heartbeat(args.site_url, serial)
 	if status != 200:
-		hint = text.strip()[:120] if 300 <= status < 400 else "is the ZK Device enabled?"
+		hint = text.strip()[:120] or "is the ZK Device enabled?"
 		log(f"Device {serial}: the site answered HTTP {status} ({hint})")
 		return False
 
@@ -98,7 +101,7 @@ def sync(args, state_path) -> bool:
 
 	# A punch dated well past this computer's clock means the device clock is wrong. Sending it
 	# would make it the last punch, and every real punch after the clock is fixed would look old.
-	latest_ok = datetime.now() + OVERLAP
+	latest_ok = datetime.now() + SEND_AHEAD
 	future = [r for r in records if r.timestamp > latest_ok]
 	if future:
 		log(f"Device {serial}: holding back {len(future)} punch(es) dated after {latest_ok:%Y-%m-%d}; check the device clock")

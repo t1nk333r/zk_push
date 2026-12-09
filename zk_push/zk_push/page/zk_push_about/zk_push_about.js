@@ -9,7 +9,7 @@ frappe.pages["zk-push-about"].on_page_load = function (wrapper) {
 	});
 
 	const version = (frappe.boot.versions || {}).zk_push || "";
-	const origin = window.location.origin;
+	const host = window.location.hostname;
 
 	$(`
 		<div class="frappe-card" style="padding: var(--padding-lg); max-width: 720px;">
@@ -21,7 +21,8 @@ frappe.pages["zk-push-about"].on_page_load = function (wrapper) {
 			<h5>${__("Device setup")}</h5>
 			<p>${__("Cloud Server Setting on the device:")}</p>
 			<ul>
-				<li>${__("Server address")}: <code>${frappe.utils.escape_html(origin)}</code></li>
+				<li>${__("Server address")}: <code>${frappe.utils.escape_html(host)}</code> (${__("Enable Domain Name ON")})</li>
+				<li>${__("Server port")}: <code>443</code> ${__("with HTTPS ON, or")} <code>80</code></li>
 				<li>${__("Push path")}: <code>/iclock/cdata</code></li>
 			</ul>
 			<p>${__(
