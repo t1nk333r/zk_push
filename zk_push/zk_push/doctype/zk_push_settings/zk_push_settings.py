@@ -15,8 +15,15 @@ class ZKPushSettings(Document):
 			frappe.throw(_("Ignore Repeat Punches Within cannot be negative."))
 		if not 1 <= (self.period_end_day or 0) <= 28:
 			frappe.throw(_("Period End Day must be 1 to 28, so every month has it."))
-		if not 0 <= (self.lock_after_days or 0) <= 27:
-			frappe.throw(_("Lock After must be 0 to 27 days."))
+		if not 1 <= (self.lock_after_days or 0) <= 27:
+			frappe.throw(_("Lock After must be 1 to 27 days: a period cannot close before its last day is over."))
+		if self.locked_through and self.has_value_changed("period_end_day"):
+			# The saved time cards cover the old periods; new periods would overlap them.
+			frappe.throw(
+				_("Periods are closed through {0}. Reopen them first (Change Locked Through, leave the date empty), then change Period End Day.").format(
+					frappe.format(self.locked_through, "Date")
+				)
+			)
 
 	def on_update(self):
 		if self.has_value_changed("approval_workflow"):

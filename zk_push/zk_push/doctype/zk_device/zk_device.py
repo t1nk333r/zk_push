@@ -25,10 +25,24 @@ class ZKDevice(Document):
 		self.time_zone = timezones.check(self.time_zone)
 		if self.enabled:
 			self.auto_registered = 0
-			if not (self.allowed_ips or "").strip() and not self.accept_any_ip:
+			if not protocol.has_allowed_ips(self.allowed_ips) and not self.accept_any_ip:
 				frappe.throw(
 					_(
 						"Fill in Allowed IP Addresses, or tick Accept from any address: the serial number alone "
 						"is no password."
 					)
 				)
+
+	def on_update(self):
+		if self.has_value_changed("allowed_ips") or self.has_value_changed("accept_any_ip"):
+			# A password or card number queued for the old addresses must not go to whoever polls from the
+			# new ones (HR Managers may change the addresses, but not queue these commands).
+			from zk_push.zk_push.doctype.zk_device_command.zk_device_command import CREDENTIAL_RE
+
+			for name, command in frappe.get_all(
+				"ZK Device Command", filters={"device": self.name, "status": "Pending"}, fields=["name", "command"],
+				as_list=True,
+			):  # fmt: skip
+				if CREDENTIAL_RE.search(command or ""):
+					frappe.db.set_value("ZK Device Command", name, {"status": "Failed",
+						"response": "Not sent: the device's allowed addresses changed. Queue it again."})  # fmt: skip

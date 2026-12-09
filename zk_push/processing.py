@@ -129,10 +129,16 @@ def process_pending():
 	_requeue_mapped_pins()
 	deadline = time.monotonic() + JOB_TIME_BUDGET
 	context = _Context()
+	# A punch left Pending by a transient error is tried again on a later run, not again in this one
+	# (it is the oldest, so the next batch would start with it and use up its attempts at once).
+	tried = set()
 	while True:
+		filters = {"status": "Pending"}
+		if tried:
+			filters["name"] = ("not in", list(tried))
 		names = frappe.get_all(
 			"ZK Punch",
-			filters={"status": "Pending"},
+			filters=filters,
 			order_by="punch_time asc",
 			limit=BATCH_SIZE,
 			pluck="name",
@@ -140,6 +146,7 @@ def process_pending():
 		for name in names:
 			if time.monotonic() > deadline:
 				return  # the rest stay Pending for the next run
+			tried.add(name)
 			_process_one(name, context)
 		# A full batch: more waiting (e.g. the initial upload of the device's history).
 		if len(names) < BATCH_SIZE or frappe.flags.in_test:
@@ -177,7 +184,8 @@ def requeue(
 
 	count = frappe.db.count("ZK Punch", filters)
 	if count:
-		frappe.db.set_value("ZK Punch", filters, {"status": "Pending", "error": None})
+		# A fresh set of attempts: otherwise one busy moment after a Retry turns it straight to Error.
+		frappe.db.set_value("ZK Punch", filters, {"status": "Pending", "error": None, "attempts": 0})
 		enqueue_processing()
 	return count
 
@@ -333,7 +341,7 @@ def _process_one(name: str, context: _Context):
 			# A deadlock ends the whole transaction, savepoint (and the row lock) included.
 			frappe.db.rollback()
 		frappe.clear_messages()
-		transient = isinstance(e, frappe.QueryDeadlockError | frappe.QueryTimeoutError)
+		transient = isinstance(e, frappe.QueryDeadlockError | frappe.QueryTimeoutError | frappe.InReadOnlyMode)
 		# Busy, not wrong: leave it Pending so a later run tries again.
 		status = "Pending" if transient and attempts < MAX_TRANSIENT_ATTEMPTS else "Error"
 		result = {"status": status, "error": _error_text(e)}
@@ -390,7 +398,7 @@ def _evaluate(punch, context: _Context) -> dict:
 	# The name, not the serial: employees can read their own checkins, and the serial lets anyone talk
 	# to the iclock endpoints as that device.
 	checkin.device_id = device.device_name or punch.device
-	if device.latitude or device.longitude:
+	if device.latitude and device.longitude:  # both or neither: HRMS fails on half a pair
 		checkin.latitude = device.latitude
 		checkin.longitude = device.longitude
 	checkin.insert(ignore_permissions=True)

@@ -91,10 +91,11 @@ def device_summary(device: str) -> dict:
 			as_list=True,
 		)
 	)
-	last_punch = frappe.db.get_value(
-		"ZK Punch", {"device": device}, ["punch_time", "pin", "status", "employee_name"],
-		order_by="punch_time desc", as_dict=True,
-	)  # fmt: skip
+	# get_list, not db.get_value: User Permissions (e.g. on Employee) decide whose punch may be shown.
+	last_punch = next(iter(frappe.get_list(
+		"ZK Punch", filters={"device": device}, fields=["punch_time", "pin", "status", "employee_name"],
+		order_by="punch_time desc", limit_page_length=1,
+	)), None)  # fmt: skip
 	unmatched_users = frappe.db.sql(
 		"select count(distinct pin) from `tabZK Punch` where device=%s and status='Unmatched'", device
 	)[0][0]

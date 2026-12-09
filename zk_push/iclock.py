@@ -134,7 +134,7 @@ def _handle(ex: _Exchange):
 		ex.refused = True
 		return ex.respond("ERROR: address not allowed", 403)
 	# Enabled with neither a list nor "Accept from any address" (enabled outside the form): refuse too.
-	if device.enabled and not (device.allowed_ips or "").strip() and not device.accept_any_ip:
+	if device.enabled and not protocol.has_allowed_ips(device.allowed_ips) and not device.accept_any_ip:
 		ex.refused = True
 		return ex.respond("ERROR: no allowed addresses", 403)
 
@@ -144,7 +144,7 @@ def _handle(ex: _Exchange):
 	if request.method == "POST" and ex.too_large():
 		return ex.respond("ERROR: body too large", 413)
 	if ex.endpoint == "cdata" and request.method == "POST" and _over_limit(
-		f"zk_push:uploads:{sn}:{int(time.time() // 60)}", MAX_UPLOADS_PER_MINUTE, 120
+		f"zk_push:uploads:{device.name}:{int(time.time() // 60)}", MAX_UPLOADS_PER_MINUTE, 120
 	):
 		return ex.respond("ERROR: too many uploads, retry later", 503)
 
@@ -193,8 +193,10 @@ def _receive(ex: _Exchange) -> str:
 	processing.store_punches(device.name, punches, branch=device.branch)
 	ex.punches = len(punches)
 
+	# Only from an upload that carried punches: the handshake tells the device which logs the site
+	# already has, so a stamp from an empty (or unreadable) upload could make it skip real ones.
 	stamp = request.args.get("Stamp")
-	if protocol.is_valid_stamp(stamp) and stamp != device.att_stamp:
+	if received and protocol.is_valid_stamp(stamp) and stamp != device.att_stamp:
 		frappe.db.set_value("ZK Device", device.name, "att_stamp", stamp, update_modified=False)
 
 	if punches:
@@ -327,7 +329,7 @@ def _touch(device, request):
 	):
 		updates["last_seen"] = now
 
-	ip = protocol.safe_text(_client_ip(request) or "")
+	ip = protocol.safe_text(_client_ip(request) or "", 140)
 	if ip and ip != device.last_ip:
 		updates["last_ip"] = ip
 
