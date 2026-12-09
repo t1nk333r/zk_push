@@ -426,8 +426,9 @@ Both are off until you turn them on in **ZK Push Settings → Attendance Period 
 
 **Manager Approval for Attendance Requests.** An employee writes the justification (forgot to
 punch, business trip) as an Attendance Request and clicks **Send for Approval**. It goes to the
-employee's **Reports To**, who gets a notification and clicks **Approve** or **Reject**; approved,
-it is submitted and HRMS corrects the day. Without a Reports To (or one without a user) it goes
+employee's **Reports To**, who gets a notification and clicks **Approve** or **Reject**. Approved, it
+is submitted and HRMS corrects the day; rejected, it is closed like a cancelled request, so the
+employee can send a new one for the same days. Without a Reports To (or one without a user) it goes
 straight to HR (*Pending HR*). Employees need a user (Employee → User ID), and managers the Employee
 role. Nobody approves their own request.
 

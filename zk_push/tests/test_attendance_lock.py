@@ -113,6 +113,16 @@ class TestAttendanceLock(FrappeTestCase):
 		self.act(waiting, lock.APPROVE, PERIOD_MANAGER_USER)
 		self.assertEqual(frappe.db.get_value(lock.REQUEST, waiting.name, "docstatus"), 1)
 
+	def test_after_a_rejection_the_employee_can_send_a_new_request(self):
+		rejected = self.request("2026-10-23")
+		self.act(rejected, lock.SEND, EMPLOYEE_USER)
+		self.act(rejected, lock.REJECT, MANAGER_USER)
+		self.assertEqual(frappe.db.get_value(lock.REQUEST, rejected.name, [lock.STATE_FIELD, "docstatus"]), (lock.REJECTED, 2))
+		self.assertTrue(self.notified(EMPLOYEE_USER, "was rejected"))
+		again = self.request("2026-10-23")  # HRMS refuses requests overlapping an open one
+		self.act(again, lock.SEND, EMPLOYEE_USER)
+		self.assertEqual(frappe.db.get_value(lock.REQUEST, again.name, lock.STATE_FIELD), lock.PENDING_MANAGER)
+
 	def test_no_manager_goes_straight_to_hr(self):
 		frappe.db.set_value("Employee", self.employee, "reports_to", None)
 		doc = self.request("2026-10-22")
@@ -141,6 +151,23 @@ class TestAttendanceLock(FrappeTestCase):
 		lock.reopen(date(2026, 9, 16))
 		self.assertFalse(frappe.db.exists(lock.SNAPSHOT, {"employee": self.employee}))
 		self.assertEqual(late(), ["00:15"])
+
+	def test_period_manager_opens_the_time_card_of_an_employee_with_a_shift(self):
+		from frappe.desk.query_report import run
+
+		if not frappe.db.exists("Shift Type", SHIFT):
+			frappe.get_doc({"doctype": "Shift Type", "name": SHIFT, "start_time": "08:00:00", "end_time": "17:00:00"}).insert()
+		frappe.get_doc(
+			{"doctype": "Attendance", "employee": self.employee, "company": COMPANY, "attendance_date": "2026-10-09",
+				"status": "Present", "shift": SHIFT, "in_time": "2026-10-09 08:00:00", "out_time": "2026-10-09 17:00:00"}
+		).submit()  # fmt: skip
+		frappe.set_user(PERIOD_MANAGER_USER)
+		try:
+			# Through the report runner, as the desk calls it: it checks read access to the linked doctypes.
+			result = run("ZK Time Card", filters={"employee": self.employee, "from_date": "2026-10-09", "to_date": "2026-10-09"})
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual([r["shift"] for r in result["result"] if r.get("attendance")], [SHIFT])
 
 	def test_hr_decision_after_the_lock_reaches_the_frozen_time_card(self):
 		frappe.get_doc(

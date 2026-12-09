@@ -53,11 +53,13 @@ ATTENDANCE_REPORTS = (
 	"Employee Leave Balance Summary",
 )
 # The Attendance Period Manager may decide justifications (as HR Manager does) and look at what
-# they cover; nothing else in HRMS.
+# they cover; nothing else in HRMS. Shift Type: the ZK Time Card links to it, and Frappe's report
+# runner refuses a report whose linked doctypes the user cannot read.
 PERIOD_MANAGER_GRANTS = {
 	"Attendance Request": ("HR Manager", rights),
 	"Attendance": ("HR Manager", LOOKUP_RIGHTS),
 	"Employee": ("HR Manager", LOOKUP_RIGHTS),
+	"Shift Type": ("HR Manager", LOOKUP_RIGHTS),
 	**{doctype: ("HR Manager", LOOKUP_RIGHTS) for doctype in LOOKUP_DOCTYPES},
 }
 PERIOD_MANAGER_REPORTS = ("Monthly Attendance Sheet",)
