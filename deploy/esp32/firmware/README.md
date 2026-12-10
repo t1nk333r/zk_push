@@ -64,4 +64,6 @@ sync: sent 7 punch(es)
 - `src/site.*`: heartbeat GET, ATTLOG and OPERLOG POSTs.
 - `src/main.cpp`: settings, Wi-Fi, the 2-minute loop, a restart after 30 runs in a row without network
   (Wi-Fi down, the site unreachable, or no TCP answer from the attendance device; other failures
-  don't trigger restarts).
+  don't trigger restarts), and a restart every 6 hours whatever happens (between runs, so nothing is
+  lost; the log shows `restarting: every 6 hours`). A watchdog restarts the board if a run makes no
+  progress for 15 minutes (no data from the device, no answer from the site).

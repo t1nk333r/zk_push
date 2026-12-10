@@ -2,6 +2,9 @@ Setup tool for the ESP32 pull agent: flashes a board with the firmware and its s
 
 **Download** `zk-agent-setup-windows.zip` (Windows) or `zk-agent-setup-linux.zip` (Linux), unzip, and keep `zk-agent.bin` next to the app. Instructions: `README.md` in the zip.
 
+**New in version 5**
+- New board firmware: the board restarts itself every 6 hours (between two runs, so no punch is lost), and a watchdog restarts it if a run is stuck for 15 minutes. A board that stopped sending until someone unplugged it now recovers on its own. To get it, run **Install firmware + settings** once on each board.
+
 **New in version 4**
 - A saved Wi-Fi password with `:` or `\` in it is filled in correctly on Linux (version 3 wrote it to the board with extra `\` characters, so the board could not join the network).
 - Refuses a Wi-Fi password longer than 63 bytes (Arabic and other non-English letters take 2 or more bytes each), a site address written `HTTPS://` in capitals (the board would not use HTTPS), certificate files too large for the board, and a cut-short `zk-agent.bin` (version 3 flashed it and reported success, leaving a board that does not start).

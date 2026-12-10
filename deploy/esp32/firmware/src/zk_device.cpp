@@ -3,6 +3,7 @@
 #include "zk_device.h"
 
 #include <Arduino.h>
+#include <esp_task_wdt.h>
 #include <string.h>
 
 using namespace zk;
@@ -23,6 +24,7 @@ bool ZkDevice::recv_exact(uint8_t* buf, size_t n) {
 		if (r > 0) {
 			got += r;
 			last_data = millis();  // the timeout is for silence, not for the whole transfer
+			esp_task_wdt_reset();  // a long log read is progress, not a hang
 		} else if (!client_.connected()) {
 			return fail("device closed the connection");
 		} else if (millis() - last_data > IO_TIMEOUT_MS) {
