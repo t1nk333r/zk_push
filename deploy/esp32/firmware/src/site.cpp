@@ -3,6 +3,7 @@
 #include <HTTPClient.h>
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
+#include <esp_task_wdt.h>
 
 #include "settings.h"
 
@@ -28,6 +29,7 @@ static int with_http(const String& url, Fn request) {
 	if (!http.begin(https ? static_cast<WiFiClient&>(secure) : plain, url)) return -1;
 	const int status = request(http);
 	http.end();
+	esp_task_wdt_reset();  // the site answered (or timed out): the run is moving
 	return status;
 }
 

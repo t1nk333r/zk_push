@@ -143,8 +143,8 @@ It is set up with the **ESP32 setup tool** (no PlatformIO, no `config.h`).
   reading it: the Python pull agent (`docker compose down` in its folder, or
   `systemctl disable --now zk-pull`), ZKTime software.
 - [ ] **C2. Get the setup tool**: `zk-agent-setup-linux.zip` or `-windows.zip` from the release
-  [esp32-setup-4](https://github.com/t1nk333r/zk_push/releases/tag/esp32-setup-4) (or the copy
-  attached to v0.5.2). Unzip; keep `zk-agent.bin` next to the app.
+  [esp32-setup-5](https://github.com/t1nk333r/zk_push/releases/tag/esp32-setup-5). Unzip; keep
+  `zk-agent.bin` next to the app.
   - Linux: `chmod +x zk-agent-setup`; your user must be in `uucp` (Arch) or `dialout` (Debian/Ubuntu),
     then log out and in.
   - Windows: SmartScreen warns (unsigned app): More info → Run anyway. No port for the board: install
