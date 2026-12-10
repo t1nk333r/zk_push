@@ -27,6 +27,8 @@
   "section_break_status",
   "last_seen",
   "last_ip",
+  "agent_error",
+  "agent_error_at",
   "column_break_status",
   "push_version",
   "att_stamp",
@@ -179,6 +181,19 @@
    "read_only": 1
   },
   {
+   "fieldname": "agent_error",
+   "fieldtype": "Small Text",
+   "label": "Agent Problem",
+   "read_only": 1,
+   "description": "Pull mode: why the pull agent (the ESP32 board) could not reach this device on its last try. Cleared when the device is reached again."
+  },
+  {
+   "fieldname": "agent_error_at",
+   "fieldtype": "Datetime",
+   "label": "Agent Problem At",
+   "read_only": 1
+  },
+  {
    "fieldname": "column_break_status",
    "fieldtype": "Column Break"
   },
@@ -225,7 +240,7 @@
    "group": "Debugging"
   }
  ],
- "modified": "2026-12-07 16:00:00.000000",
+ "modified": "2026-12-10 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "ZK Push",
  "name": "ZK Device",

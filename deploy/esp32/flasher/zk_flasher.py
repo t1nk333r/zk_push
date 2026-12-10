@@ -46,7 +46,7 @@ from urllib.parse import urlparse
 
 # The setup tool's release: GitHub release esp32-setup-<VERSION>. Bump it, update RELEASE.md and
 # push the tag to publish one (CI checks that they match).
-VERSION = 5
+VERSION = 6
 COPYRIGHT = "Copyright (c) 2026 Abdulrahman Aloqayli"
 REPO = "t1nk333r/zk_push"
 CHECKSUMS = "zk-agent-setup-SHA256SUMS"

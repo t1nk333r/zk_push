@@ -143,7 +143,7 @@ It is set up with the **ESP32 setup tool** (no PlatformIO, no `config.h`).
   reading it: the Python pull agent (`docker compose down` in its folder, or
   `systemctl disable --now zk-pull`), ZKTime software.
 - [ ] **C2. Get the setup tool**: `zk-agent-setup-linux.zip` or `-windows.zip` from the release
-  [esp32-setup-5](https://github.com/t1nk333r/zk_push/releases/tag/esp32-setup-5). Unzip; keep
+  [esp32-setup-6](https://github.com/t1nk333r/zk_push/releases/tag/esp32-setup-6). Unzip; keep
   `zk-agent.bin` next to the app.
   - Linux: `chmod +x zk-agent-setup`; your user must be in `uucp` (Arch) or `dialout` (Debian/Ubuntu),
     then log out and in.
@@ -177,6 +177,7 @@ It is set up with the **ESP32 setup tool** (no PlatformIO, no `config.h`).
   | `the site answered 403 (is the ZK Device enabled?)` | expected on first contact: C4 |
   | `the site answered 404 (is zk_push installed ...)` | Part A not done on this site |
   | `the site answered -1 (not reachable)` | no internet, or the certificates: Get certificate again and **Write settings only** |
+  | `could not tell the site (...)` | the device did not answer and the report to the site failed too: see the line before it |
   | `HTTP 200 but not the site's OK` | wrong site address, or a captive portal on the Wi-Fi |
 
 - [ ] **C4. Enable the device on the site.** On first contact the site registers it as *disabled*.

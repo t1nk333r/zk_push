@@ -99,10 +99,13 @@ frappe.ui.form.on("ZK Device", {
 
 				frm.dashboard.clear_headline();
 				frm.dashboard.stats_area_row.empty();
+				const agent_problem = frm.doc.enabled && !s.online && s.agent_error && s.agent_online;
 				const connection = !frm.doc.enabled
 					? [__("Disabled"), "gray"]
 					: s.online
 					? [__("Online"), "green"]
+					: agent_problem
+					? [__("Board online, device not answering"), "orange"]
 					: [__("Offline"), "red"];
 				frm.dashboard.add_indicator(
 					`${connection[0]}${
@@ -123,6 +126,13 @@ frappe.ui.form.on("ZK Device", {
 				}
 
 				const notes = [];
+				if (agent_problem) {
+					notes.push(
+						__("The board reaches the site but not the attendance device: {0}. Check the device's power and network cable, and that no other program is connected to it.", [
+							frappe.utils.escape_html(s.agent_error),
+						])
+					);
+				}
 				if (s.last_punch) {
 					notes.push(
 						__("Last punch: {0} by user {1} ({2})", [
@@ -154,7 +164,7 @@ frappe.ui.form.on("ZK Device", {
 					notes.push(__("Debug logging is on: every request is recorded in ZK Request Log."));
 				}
 				if (notes.length) {
-					frm.dashboard.set_headline(notes.join(" · "), s.counts.Error ? "red" : "blue");
+					frm.dashboard.set_headline(notes.join(" · "), s.counts.Error ? "red" : agent_problem ? "orange" : "blue");
 				}
 			},
 		});

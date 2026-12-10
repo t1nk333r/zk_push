@@ -33,14 +33,41 @@ static int with_http(const String& url, Fn request) {
 	return status;
 }
 
-static String cdata_url(const char* serial, const char* query) {
+static String iclock_url(const char* endpoint, const String& query) {
 	String base(settings.site_url);
 	while (base.endsWith("/")) base.remove(base.length() - 1);
-	return base + "/iclock/cdata?SN=" + serial + "&" + query;  // serials are letters and digits only
+	return base + "/iclock/" + endpoint + "?" + query;
+}
+
+static String cdata_url(const char* serial, const char* query) {
+	return iclock_url("cdata", String("SN=") + serial + "&" + query);  // serials are letters and digits only
+}
+
+static String url_encode(const char* s) {
+	static const char hex[] = "0123456789ABCDEF";
+	String out;
+	for (; *s; s++) {
+		const unsigned char c = *s;
+		if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+			out += char(c);
+		} else {
+			out += '%';
+			out += hex[c >> 4];
+			out += hex[c & 15];
+		}
+	}
+	return out;
 }
 
 int site_heartbeat(const char* serial) {
 	return with_http(cdata_url(serial, "options=all"), [](HTTPClient& http) { return http.GET(); });
+}
+
+int site_report(const char* serial, const char* error) {
+	// The serial in ID, not SN: a site without this endpoint refuses the request instead of counting it
+	// as a sign of life from the device.
+	const String url = iclock_url("agentstatus", String("ID=") + serial + "&error=" + url_encode(error));
+	return with_http(url, [](HTTPClient& http) { return http.GET(); });
 }
 
 int site_post(const char* serial, const char* table, const char* body, size_t len) {

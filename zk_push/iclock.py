@@ -44,6 +44,10 @@ MAX_LOGGED_INVALID_LINES = 50
 MAX_BODY_BYTES = 8 * 1024 * 1024
 # Uploads whose body is logged as text; others (ATTPHOTO, BIOPHOTO, ...) are photos or templates.
 TEXT_TABLES = ("ATTLOG", "OPERLOG")
+# A pull agent (the ESP32 board) that reaches the site but not the attendance device reports why
+# here. Its serial comes in ID, not SN: a site without this endpoint then refuses the request (invalid
+# SN) instead of taking it for a sign of life and showing the device online.
+AGENT_ENDPOINT = "agentstatus"
 
 DEVICE_FIELDS = [
 	"name",
@@ -59,6 +63,7 @@ DEVICE_FIELDS = [
 	"discard_before_import",
 	"allowed_ips",
 	"accept_any_ip",
+	"agent_error",
 ]
 
 
@@ -120,11 +125,18 @@ def handle(endpoint: str, request=None) -> Response:
 
 def _handle(ex: _Exchange):
 	request = ex.request
-	sn = (request.args.get("SN") or "").strip()
+	agent = ex.endpoint == AGENT_ENDPOINT
+	sn = (request.args.get("ID" if agent else "SN") or "").strip()
 	if not protocol.is_valid_sn(sn):
 		return ex.respond("ERROR: invalid SN", 400)
 
-	device = ex.device = _get_or_register_device(sn, request)
+	# An agent report never registers a device: the agent learnt the serial from a device the site
+	# already knows.
+	if agent:
+		device = frappe.db.get_value("ZK Device", sn, DEVICE_FIELDS, as_dict=True)
+	else:
+		device = _get_or_register_device(sn, request)
+	ex.device = device
 	if not device:
 		return ex.respond("ERROR: unknown device", 403)
 
@@ -138,6 +150,10 @@ def _handle(ex: _Exchange):
 		ex.refused = True
 		return ex.respond("ERROR: no allowed addresses", 403)
 
+	if agent:  # the device itself was not reached: no Last Seen
+		if not device.enabled:
+			return ex.respond("ERROR: device not enabled", 403)
+		return ex.respond(_agent_report(device, request))
 	_touch(device, request)
 	if not device.enabled:
 		return ex.respond("ERROR: device not enabled", 403)
@@ -341,9 +357,19 @@ def _touch(device, request):
 	if info and info != device.device_info:
 		updates["device_info"] = info
 
+	if device.agent_error:  # the device answers again
+		updates["agent_error"] = None
+
 	if updates:
 		frappe.db.set_value("ZK Device", device.name, updates, update_modified=False)
 		device.update(updates)
+
+
+def _agent_report(device, request) -> str:
+	error = protocol.safe_text((request.args.get("error") or "").strip(), 140) or "no reason given"
+	frappe.db.set_value("ZK Device", device.name, {"agent_error": error, "agent_error_at": now_datetime()},
+		update_modified=False)  # fmt: skip
+	return "OK"
 
 
 def _log_request(ex: _Exchange):

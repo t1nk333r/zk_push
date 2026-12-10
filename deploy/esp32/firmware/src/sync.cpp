@@ -210,6 +210,31 @@ static bool sync_users(ZkDevice& dev, const char* serial, uint32_t users) {
 	return ok;
 }
 
+// The device's serial, kept in flash: a report that the device does not answer needs it, also right
+// after a restart.
+static char known_serial[33] = "";
+
+static const char* stored_serial() {
+	if (!*known_serial) {
+		Preferences p;
+		if (p.begin("zkpull", true)) {
+			p.getString("serial", known_serial, sizeof known_serial);
+			p.end();
+		}
+	}
+	return known_serial;
+}
+
+static void remember_serial(const char* serial) {
+	if (strcmp(stored_serial(), serial) == 0) return;  // written once, not on every run
+	strncpy(known_serial, serial, sizeof known_serial - 1);
+	Preferences p;
+	if (p.begin("zkpull", false)) {
+		p.putString("serial", serial);
+		p.end();
+	}
+}
+
 SyncResult run_sync() {
 	WiFiClient tcp;
 	ZkDevice dev(tcp);
@@ -220,11 +245,17 @@ SyncResult run_sync() {
 	bool ok = dev.connect(settings.device_host.c_str(), settings.device_port, settings.comm_key) && dev.serial_number(serial, sizeof serial) &&
 		dev.record_count(records, capacity);
 	if (!ok) {
-		Serial.printf("sync: device: %s\n", dev.error());
+		const char* error = dev.error();
+		Serial.printf("sync: device: %s\n", error);
 		const bool unreachable = dev.unreachable();
 		dev.close();
+		if (*stored_serial()) {
+			const int status = site_report(known_serial, error);
+			if (status != 200) Serial.printf("sync: could not tell the site (%d)\n", status);
+		}
 		return unreachable ? SyncResult::DeviceUnreachable : SyncResult::Failed;
 	}
+	remember_serial(serial);
 
 	const int status = site_heartbeat(serial);
 	if (status != 200) {

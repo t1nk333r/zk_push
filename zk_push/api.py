@@ -78,7 +78,7 @@ def reset_log_stamp(device: str) -> int:
 def device_summary(device: str) -> dict:
 	frappe.has_permission("ZK Device", doc=device, throw=True)
 	values = frappe.db.get_value(
-		"ZK Device", device, ["enabled", "last_seen", "debug_logging"], as_dict=True
+		"ZK Device", device, ["enabled", "last_seen", "debug_logging", "agent_error", "agent_error_at"], as_dict=True
 	)
 	if not values:
 		frappe.throw(frappe._("ZK Device {0} not found").format(device), frappe.DoesNotExistError)
@@ -104,6 +104,9 @@ def device_summary(device: str) -> dict:
 	)
 	return {
 		"online": is_online(values.last_seen),
+		# The pull agent reached the site recently but not the device, and said why.
+		"agent_error": values.agent_error,
+		"agent_online": is_online(values.agent_error_at),
 		"enabled": values.enabled,
 		"debug_logging": values.debug_logging,
 		"counts": counts,
