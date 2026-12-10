@@ -1,4 +1,4 @@
 # Copyright (c) 2026 Abdulrahman Aloqayli
 # SPDX-License-Identifier: MIT
 
-__version__ = "0.5.2"
+__version__ = "0.5.3"
