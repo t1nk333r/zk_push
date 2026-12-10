@@ -61,7 +61,9 @@ sync: sent 7 punch(es)
   lines, so the site shows the names typed on the device) after boot, when the user count changes
   and every 30 runs. `../zk_reference.py --sync` runs the same algorithm from a PC
   (`--users` prints the user list).
-- `src/site.*`: heartbeat GET, ATTLOG and OPERLOG POSTs.
+- `src/site.*`: heartbeat GET, ATTLOG and OPERLOG POSTs, and the report sent when the device cannot be
+  read (`/iclock/agentstatus?ID=<serial>&error=...`; the serial is kept in NVS so the report also works
+  right after a restart). The site then shows *Board online, device not answering* with the reason.
 - `src/main.cpp`: settings, Wi-Fi, the 2-minute loop, a restart after 30 runs in a row without network
   (Wi-Fi down, the site unreachable, or no TCP answer from the attendance device; other failures
   don't trigger restarts), and a restart every 6 hours whatever happens (between runs, so nothing is

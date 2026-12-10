@@ -533,6 +533,7 @@ Ramadan hours.
 | Allowed IP Addresses | Addresses or networks the device connects from, such as `203.0.113.7, 10.0.0.0/24`. The site refuses requests from anywhere else |
 | Accept from any address | For a device without fixed addresses. Anyone who knows its serial number can then send punches for it, and the site never sends it passwords or card numbers |
 | Debug Logging | Record every request in ZK Request Log. Turn it off once the device works |
+| Agent Problem | Pull mode: why the board (or pull agent) could not read the device on its last try, such as `cannot reach the device (TCP 4370)`. The form then shows *Board online, device not answering* instead of *Offline*. Cleared when the device is read again |
 
 ### ZK Push Settings
 
@@ -586,6 +587,7 @@ The form also has *View Punches*, *Unmatched Users*, *Retry Unmatched / Error Pu
 |---|---|
 | No ZK Device appears | The device's DNS and gateway, the `/iclock/` exception, and the [endpoint check](#3-check-the-endpoint) |
 | Device stays *Offline* | The device's network. Turn on *Debug Logging* and read ZK Request Log |
+| *Board online, device not answering* | Pull mode: the board reaches the site but not the attendance device. The headline says why. Check the device's power and network cable, its IP, and that no other program (ZKTime) is connected to it |
 | Punches stay *Pending* | Are the background workers running? |
 | Punches *Unmatched* | Set the Attendance Device ID, or use ZK Unmatched Users → Map |
 | Punches *Error* | Open the punch. Common causes are an inactive employee, a shift *Strictly based on Log Type* with a blank log type, or geolocation tracking without device coordinates. Fix it, then click Retry |

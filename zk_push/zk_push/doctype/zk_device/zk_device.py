@@ -10,7 +10,7 @@ from zk_push import protocol, timezones
 # Written by the device exchange with update_modified=False, so Frappe's "document was modified"
 # check never fires. Always keep the stored values, so saving a form opened earlier cannot roll
 # them back (an old att_stamp makes the device resend its log).
-SERVER_FIELDS = ("last_seen", "last_ip", "push_version", "device_info", "att_stamp")
+SERVER_FIELDS = ("last_seen", "last_ip", "push_version", "device_info", "att_stamp", "agent_error", "agent_error_at")
 
 
 class ZKDevice(Document):

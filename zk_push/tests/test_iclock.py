@@ -55,6 +55,23 @@ class TestIclock(FrappeTestCase):
 	def enable_device(self, **values):
 		frappe.db.set_value("ZK Device", SN, {"enabled": 1, "accept_any_ip": 1, **values})
 
+	def test_agent_reports_an_unreachable_device_without_marking_it_online(self):
+		device_request("cdata")
+		self.enable_device(last_seen=None)
+		error = "cannot reach the device (TCP 4370)"
+		# The serial in ID, not SN: a site without this endpoint refuses it as an invalid SN.
+		self.assertEqual(device_request("agentstatus", SN="", ID=SN, error=error), (200, "OK"))
+		device = frappe.db.get_value("ZK Device", SN, ["agent_error", "agent_error_at", "last_seen"], as_dict=True)
+		self.assertEqual(device.agent_error, error)
+		self.assertTrue(device.agent_error_at)
+		self.assertIsNone(device.last_seen)
+		# The device answers again: the problem is cleared.
+		self.assertEqual(device_request("cdata", options="all")[0], 200)
+		self.assertFalse(frappe.db.get_value("ZK Device", SN, "agent_error"))
+		# A report never registers a device.
+		self.assertEqual(device_request("agentstatus", SN="", ID="ZKTEST999999", error=error)[0], 403)
+		self.assertFalse(frappe.db.exists("ZK Device", "ZKTEST999999"))
+
 	def test_unknown_device_is_registered_disabled(self):
 		status, _text = device_request("cdata", options="all")
 		self.assertEqual(status, 403)

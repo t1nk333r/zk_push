@@ -2,6 +2,9 @@ Setup tool for the ESP32 pull agent: flashes a board with the firmware and its s
 
 **Download** `zk-agent-setup-windows.zip` (Windows) or `zk-agent-setup-linux.zip` (Linux), unzip, and keep `zk-agent.bin` next to the app. Instructions: `README.md` in the zip.
 
+**New in version 6**
+- New board firmware: when the board reaches the site but not the attendance device, it tells the site why (for example `cannot reach the device (TCP 4370)`). With zk_push 0.5.3 or later the ZK Device form then shows *Board online, device not answering* and the reason, instead of a plain *Offline*. Older sites ignore the report. Run **Install firmware + settings** once on each board.
+
 **New in version 5**
 - New board firmware: the board restarts itself every 6 hours (between two runs, so no punch is lost), and a watchdog restarts it if a run is stuck for 15 minutes. A board that stopped sending until someone unplugged it now recovers on its own. To get it, run **Install firmware + settings** once on each board.
 
