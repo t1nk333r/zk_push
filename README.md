@@ -13,6 +13,12 @@ ZKBio Time or Windows server. One site can take any number of devices and branch
 Tested on Frappe 15.126, ERPNext 15.93 and HRMS 15.54 with a ZKTeco MB20-VL (ZMM510_TFT, firmware
 Ver 6.60). The app needs HRMS.
 
+For HR staff, managers and employees there are photo guides, in English and Arabic (PDF and
+PowerPoint next to them): the ZK Push attendance screens
+([English](docs/guide/attendance-guide.en.md), [Arabic](docs/guide/attendance-guide.ar.md)) and the
+Frappe HR mobile app at `/hrms` ([English](docs/hr-guide/frappe-hr-guide.en.md),
+[Arabic](docs/hr-guide/frappe-hr-guide.ar.md)).
+
 ## Contents
 
 - [What it does](#what-it-does)

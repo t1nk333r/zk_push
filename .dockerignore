@@ -8,3 +8,5 @@ dist/
 # Not used by either image; firmware/include/config.h holds the Wi-Fi password.
 deploy/esp32/
 **/config.h
+# The photo guide (screenshots, PDFs): for people, not for either image.
+docs/
