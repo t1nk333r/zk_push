@@ -187,7 +187,7 @@ def write_sheet(sheet, rows, filters, date_format, pay):
 				cell.alignment = Alignment(wrap_text=True, vertical="center")
 			else:
 				cell.alignment = CENTER
-			if row.get("notice") and field in ("status", "notice"):
+			if row.get("review", row.get("notice")) and field in ("status", "notice"):
 				cell.font = NOTICE_FONT
 			elif field in ("late", "early") and row.get(field):
 				cell.font = LATE_FONT

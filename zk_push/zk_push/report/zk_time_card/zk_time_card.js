@@ -77,8 +77,9 @@ frappe.query_reports["ZK Time Card"] = {
 		});
 	},
 	formatter(value, row, column, data, default_formatter) {
-		// Days flagged for review (one punch, short hours, no shift): status and notice in orange.
-		if (["status", "notice"].includes(column.fieldname) && data && data.notice) {
+		// Days flagged for review (one punch, short hours, no shift): status and notice in orange. A day an
+		// approved Attendance Request corrected only shows its justification.
+		if (["status", "notice"].includes(column.fieldname) && data && (data.review ?? data.notice)) {
 			const text = frappe.utils.escape_html(data[column.fieldname] || "");
 			const mark = column.fieldname === "status" ? " ⚠" : "";
 			return `<span style="color: var(--orange-600); font-weight: 600">${text}${mark}</span>`;

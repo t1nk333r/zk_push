@@ -12,6 +12,13 @@ from frappe.utils import add_days, date_diff, getdate, today
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 FIELD = "zk_one_punch"
+# The justification an employee picks on an Attendance Request. OTHER needs the Explanation.
+JUSTIFICATION = "zk_justification"
+OTHER = "Other"
+JUSTIFICATIONS = ("Forgot to Punch In", "Forgot to Punch Out", "Device Not Working", OTHER)
+# Required while the employee writes the request (new, or a draft not yet sent for approval). Requests
+# made before the field existed can still be approved without it.
+WHILE_DRAFT = "doc.docstatus == 0 && (!doc.workflow_state || doc.workflow_state == 'Draft')"
 # How far back flag_half_day_leave looks.
 RESYNC_DAYS = 7
 CUSTOM_FIELDS = {
@@ -28,12 +35,31 @@ CUSTOM_FIELDS = {
 			"description": "Only a clock in or only a clock out: HR needs to check this day. "
 			"An approved Attendance Request clears it.",
 		}
-	]
+	],
+	"Attendance Request": [
+		{
+			"fieldname": JUSTIFICATION,
+			"label": "Justification",
+			"fieldtype": "Select",
+			"options": "\n" + "\n".join(JUSTIFICATIONS),
+			"insert_after": "reason",
+			"in_list_view": 1,
+			"in_standard_filter": 1,
+			"mandatory_depends_on": f"eval:{WHILE_DRAFT}",
+			"description": "Why the day needs correcting. Other: write it in Explanation.",
+		}
+	],
 }
+# HRMS's Explanation, required when the justification is Other.
+PROPERTY_SETTERS = (("Attendance Request", "explanation", "mandatory_depends_on", f"eval:doc.{JUSTIFICATION} == '{OTHER}'"),)
 
 
 def setup_fields():
+	from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
 	create_custom_fields(CUSTOM_FIELDS, update=True)
+	for doctype, field, prop, value in PROPERTY_SETTERS:
+		make_property_setter(doctype, field, prop, value, "Code", validate_fields_for_doctype=False)
 
 
 def after_install():
@@ -47,6 +73,8 @@ def remove_fields():
 	for doctype, fields in CUSTOM_FIELDS.items():
 		for field in fields:
 			frappe.delete_doc("Custom Field", f"{doctype}-{field['fieldname']}", ignore_missing=True, force=True)
+	for doctype, field, prop, _value in PROPERTY_SETTERS:
+		frappe.db.delete("Property Setter", {"doc_type": doctype, "field_name": field, "property": prop})
 
 
 def one_punch(doc) -> bool:
@@ -66,6 +94,40 @@ def on_submit(doc, method=None):
 	if doc.get(FIELD):
 		# No direction: with alternating entries HRMS stores a lone evening punch as the clock in.
 		doc.add_comment("Comment", _("One punch: only one clock in/out. HR needs to check this day."))
+
+
+def validate_justification(doc, method=None):
+	"""Attendance Request validate: a justification from the list, and an Explanation for Other. Checked
+	on the server too: a REST or mobile app save does not run the form's rules. Only while the employee
+	writes it (see WHILE_DRAFT); the approver cannot change it anyway."""
+	before = None if doc.is_new() else doc.get_doc_before_save()
+	state = before.get("workflow_state") if before else None
+	if doc.docstatus != 0 or (before and (before.docstatus != 0 or state not in (None, "", "Draft"))):
+		return
+	choice = doc.get(JUSTIFICATION)
+	if choice not in JUSTIFICATIONS:
+		frappe.throw(
+			_("Pick a Justification: {0}").format(", ".join(_(j) for j in JUSTIFICATIONS)),
+			frappe.MandatoryError,
+			title=_("Justification Required"),
+		)
+	if choice == OTHER and not (doc.explanation or "").strip():
+		frappe.throw(
+			_("Write what happened in Explanation (Justification: Other)"),
+			frappe.MandatoryError,
+			title=_("Explanation Required"),
+		)
+
+
+def justification_label(choice, explanation, reason=None) -> str:
+	"""What the time card shows for a request: the picked justification, the Explanation for Other (and
+	for requests made before the list existed), else HRMS's Reason."""
+	explanation = " ".join((explanation or "").split())
+	if len(explanation) > 80:
+		explanation = explanation[:79] + "…"
+	if choice and choice != OTHER:
+		return _(choice)
+	return explanation or (_(choice) if choice else _(reason) if reason else "")
 
 
 def request_days(doc) -> list:

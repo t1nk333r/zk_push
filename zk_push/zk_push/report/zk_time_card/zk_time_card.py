@@ -29,6 +29,7 @@ from frappe import _
 from frappe.utils import add_days, cint, date_diff, flt, getdate, today
 
 from zk_push import attendance_lock
+from zk_push.attendance import justification_label
 from zk_push.time_card import (
 	Day,
 	compute_day,
@@ -69,6 +70,7 @@ def execute(filters=None):
 	if frozen:
 		rows = [r for r in rows if not frozen.covers(r.employee, r.attendance_date)] + frozen.attendance
 		rows.sort(key=lambda r: (r.employee, r.attendance_date))
+		add_justifications(rows)  # cards saved before the justification was part of them
 	unpaid_leave = unpaid_shares()
 
 	data, totals, row_shift = [], Day(), {}
@@ -174,7 +176,7 @@ def attendance_rows(filters, ignore_permissions=False):
 		conditions["employee"] = filters.employee
 	if filters.company:
 		conditions["company"] = filters.company
-	return frappe.get_list(
+	rows = frappe.get_list(
 		"Attendance",
 		filters=conditions,
 		fields=[
@@ -196,6 +198,63 @@ def attendance_rows(filters, ignore_permissions=False):
 		limit_page_length=0,
 		ignore_permissions=ignore_permissions,
 	)
+	add_justifications(rows)
+	return rows
+
+
+def add_justifications(rows):
+	"""Set row.justification (what the employee wrote, see attendance.justification_label) and
+	row.justification_state ("approved", "pending" or "") from the Attendance Request covering the day:
+	the one linked to the Attendance, else a submitted one, else one still waiting (a rejected request is
+	cancelled, see attendance_lock). Rows that already have them (a saved card) are left as they are.
+	All requests are read: the user already sees the day, and the justification explains it."""
+	todo = [r for r in rows if "justification" not in r]
+	if not todo:
+		return
+	for r in todo:
+		r.justification, r.justification_state = "", ""
+	days = [getdate(r.attendance_date) for r in todo]
+	requests = frappe.get_all(
+		"Attendance Request",
+		filters={
+			"employee": ["in", list({r.employee for r in todo})],
+			"docstatus": ["<", 2],
+			"from_date": ["<=", max(days)],
+			"to_date": [">=", min(days)],
+		},
+		fields=["name", "employee", "from_date", "to_date", "docstatus", "reason", "explanation", "zk_justification"],
+		order_by="docstatus desc, modified desc",
+		limit_page_length=0,
+	)
+	if not requests:
+		return
+	by_name = {q.name: q for q in requests}
+	for r in todo:
+		day = getdate(r.attendance_date)
+		request = by_name.get(r.get("attendance_request")) or next(
+			(q for q in requests if q.employee == r.employee and getdate(q.from_date) <= day <= getdate(q.to_date)),
+			None,
+		)
+		if request:
+			r.justification = justification_label(request.zk_justification, request.explanation, request.reason)
+			r.justification_state = "approved" if request.docstatus == 1 else "pending"
+
+
+def with_justification(notice, r, approved):
+	"""The notice with the day's justification: "One punch: no clock out: Forgot to Punch Out (approved)".
+	approved: HR approved the day without a request found (an amended Attendance)."""
+	text, state = r.get("justification"), r.get("justification_state")
+	if state == "approved" or (approved and not state):
+		mark = _("approved")
+	elif state == "pending":
+		mark = _("justification pending")
+	elif notice:
+		mark = _("not justified")
+	else:
+		return notice
+	if not text:
+		return f"{notice} ({mark})".strip()
+	return f"{notice}: {text} ({mark})" if notice else f"{text} ({mark})"
 
 
 def not_marked_rows(filters, rows, ignore_permissions=False):
@@ -261,6 +320,7 @@ def not_marked_rows(filters, rows, ignore_permissions=False):
 					"notice": _("Not marked: no Attendance for this day")
 					if holiday_list
 					else _("Not marked, and no Holiday List: set one on the Employee or Company"),
+					"review": True,
 					"shift": e.default_shift,
 					"on_duty": "",
 					"off_duty": "",
@@ -278,6 +338,7 @@ def time_card_row(r, shift, unpaid_leave, overtime_after, missing_punch):
 	{leave type: part of the day not paid}, see unpaid_shares."""
 	status, notice = r.status, ""
 	clock_in, clock_out = r.in_time, r.out_time
+	checked = False  # the notice only says why HR approved the day
 	# HR approved the day: an Attendance Request linked to it, or One Punch cleared (a request that left the
 	# status as it was, an amended Attendance). Not on half-day leave: HRMS creates that Attendance without
 	# validate, so its flag was never set. 0, not missing: rows built without the field are not approved.
@@ -302,14 +363,20 @@ def time_card_row(r, shift, unpaid_leave, overtime_after, missing_punch):
 			clock_in, clock_out = place_single_punch(clock_in or clock_out, on_duty, off_duty)
 		if status == "Absent":
 			status = "Present"
-		if clock_in:
-			notice = _("One punch: no clock out (approved)") if approved else _("One punch: no clock out")
-		else:
-			notice = _("One punch: no clock in (approved)") if approved else _("One punch: no clock in")
+		notice = _("One punch: no clock out") if clock_in else _("One punch: no clock in")
+		notice = with_justification(notice, r, approved)
+		checked = approved or r.get("justification_state") == "approved"
 	elif clock_in and clock_out and clock_out <= clock_in:
 		notice = _("Clock out before clock in")
 	elif clock_in and clock_out and status == "Absent":
 		notice = _("Short hours: check the punches")
+
+	# Shown in orange for HR to check; a day corrected by an approved request only says why.
+	if not notice and r.get("justification"):
+		# Another day an Attendance Request covers: Absent and waiting, or approved and corrected by it.
+		notice = with_justification("", r, approved)
+		checked = r.get("justification_state") == "approved"
+	review = bool(notice) and not checked
 
 	absent_days = {"Absent": 1, "On Leave": unpaid}.get(status, 0)
 	if status == "Half Day":
@@ -365,6 +432,7 @@ def time_card_row(r, shift, unpaid_leave, overtime_after, missing_punch):
 		"day": _(getdate(r.attendance_date).strftime("%A")),
 		"status": status,
 		"notice": notice,
+		"review": review,
 		"shift": r.shift,
 		"on_duty": on_duty.strftime("%H:%M") if on_duty else "",
 		"off_duty": off_duty.strftime("%H:%M") if off_duty else "",

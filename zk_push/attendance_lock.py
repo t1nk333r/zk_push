@@ -44,7 +44,7 @@ HR_ROLES = ("HR Manager", roles.PERIOD_MANAGER)
 # What a manager approves. Once sent, only HR may change it (the workflow's allow_edit is enforced in
 # the form only; a REST save would otherwise change the days after the manager saw them).
 REQUEST_CONTENT = ("employee", "from_date", "to_date", "half_day", "half_day_date", "reason", "explanation",
-	"shift", "include_holidays")  # fmt: skip
+	"zk_justification", "shift", "include_holidays")  # fmt: skip
 
 CUSTOM_FIELDS = {
 	REQUEST: [
