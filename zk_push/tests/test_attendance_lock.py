@@ -65,7 +65,7 @@ class TestAttendanceLock(FrappeTestCase):
 		try:
 			return frappe.get_doc(
 				{"doctype": lock.REQUEST, "employee": self.employee, "company": COMPANY, "from_date": day,
-					"to_date": day, "reason": "On Duty", "explanation": "forgot to punch", "include_holidays": 1}
+					"to_date": day, "reason": "On Duty", "explanation": "forgot to punch", "zk_justification": "Forgot to Punch Out", "include_holidays": 1}
 			).insert()  # fmt: skip
 		finally:
 			frappe.set_user("Administrator")
@@ -122,6 +122,23 @@ class TestAttendanceLock(FrappeTestCase):
 		again = self.request("2026-10-23")  # HRMS refuses requests overlapping an open one
 		self.act(again, lock.SEND, EMPLOYEE_USER)
 		self.assertEqual(frappe.db.get_value(lock.REQUEST, again.name, lock.STATE_FIELD), lock.PENDING_MANAGER)
+
+	def test_manager_decides_a_request_sent_before_the_justification_list(self):
+		# Sent before the update: no justification, a half day, no shift though the employee has one now.
+		shift = "_ZK Lock Test Shift"
+		if not frappe.db.exists("Shift Type", shift):
+			frappe.get_doc({"doctype": "Shift Type", "name": shift, "start_time": "08:00:00", "end_time": "17:00:00"}).insert()
+		for day in ("2026-10-24", "2026-10-25"):
+			old = self.request(day)
+			self.act(old, lock.SEND, EMPLOYEE_USER)
+			frappe.db.set_value(lock.REQUEST, old.name, {"zk_justification": None, "half_day": 1, "half_day_date": day})
+			frappe.db.set_value("Employee", self.employee, "default_shift", shift)
+			# Neither the reset of Half Day nor the shift filled in may count as changing what was sent.
+			action = lock.REJECT if day == "2026-10-24" else lock.APPROVE
+			self.act(old, action, MANAGER_USER)
+			self.assertEqual(frappe.db.get_value(lock.REQUEST, old.name, "half_day"), 1)
+			frappe.db.set_value("Employee", self.employee, "default_shift", None)
+		self.assertEqual(frappe.db.get_value(lock.REQUEST, {"from_date": "2026-10-25", "employee": self.employee}, "docstatus"), 1)
 
 	def test_no_manager_goes_straight_to_hr(self):
 		frappe.db.set_value("Employee", self.employee, "reports_to", None)

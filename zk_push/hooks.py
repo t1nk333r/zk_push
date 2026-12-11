@@ -49,10 +49,11 @@ doc_events = {
 	},
 	# Period lock and manager approval: zk_push.attendance_lock.
 	"Attendance Request": {
+		# The period lock first: a request in a closed period is refused for that, not for what it lacks.
 		"validate": [
+			"zk_push.attendance_lock.validate_request",
 			"zk_push.attendance.prepare_request",
 			"zk_push.attendance.validate_justification",
-			"zk_push.attendance_lock.validate_request",
 		],
 		"before_cancel": "zk_push.attendance_lock.check_lock",
 		"on_trash": "zk_push.attendance_lock.check_lock",

@@ -309,7 +309,7 @@ class TestTimeCardReport(FrappeTestCase):
 		self.assertEqual(header[:3], ["Date", "Day", "Status"])
 		self.assertEqual(values[6][header.index("Late")], "00:20")
 		self.assertEqual(values[7][header.index("Status")], "Present")
-		self.assertEqual(values[7][header.index("Notice")], "One punch: no clock out")
+		self.assertEqual(values[7][header.index("Notice")], "One punch: no clock out (not justified)")
 		total = values[8]
 		self.assertEqual((total[0], total[header.index("Late")], total[header.index("Early")]), ("Total", "00:20", "01:00"))
 		labels = [row[0] for row in values]

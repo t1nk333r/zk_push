@@ -144,11 +144,19 @@ def validate_request(doc, method=None):
 		doc.set(APPROVER_FIELD, approver_for(doc.employee))
 	elif before:
 		doc.set(APPROVER_FIELD, before.get(APPROVER_FIELD))
-		# cstr: a REST save sends dates and checks as text, the saved document has date and int.
 		if doc.docstatus == 0 and not roles.can_change_closed_period() and any(
-			cstr(doc.get(f)) != cstr(before.get(f)) for f in REQUEST_CONTENT
+			_changed(doc, before, f) for f in REQUEST_CONTENT
 		):
 			frappe.throw(_("This justification was already sent. Only HR can change it now."), title=_("Not Allowed"))
+
+
+def _changed(doc, before, field) -> bool:
+	"""Whether a sent request's field was changed. cstr: a REST save sends dates and checks as text, the
+	saved document has date and int. An empty Shift filled in is not a change: HRMS (from 15.60 or so) fills
+	it on every save when the employee has one shift, and checks it is one of theirs."""
+	if field == "shift" and not before.get(field):
+		return False
+	return cstr(doc.get(field)) != cstr(before.get(field))
 
 
 def on_request_update(doc, method=None):
