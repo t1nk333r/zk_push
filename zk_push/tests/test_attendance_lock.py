@@ -65,7 +65,7 @@ class TestAttendanceLock(FrappeTestCase):
 		try:
 			return frappe.get_doc(
 				{"doctype": lock.REQUEST, "employee": self.employee, "company": COMPANY, "from_date": day,
-					"to_date": day, "reason": "On Duty", "explanation": "forgot to punch", "include_holidays": 1}
+					"to_date": day, "reason": "On Duty", "zk_justification": "Other", "explanation": "forgot to punch", "include_holidays": 1}
 			).insert()  # fmt: skip
 		finally:
 			frappe.set_user("Administrator")
