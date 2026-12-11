@@ -84,6 +84,8 @@ frappe.query_reports["ZK Time Card"] = {
 			const mark = column.fieldname === "status" ? " ⚠" : "";
 			return `<span style="color: var(--orange-600); font-weight: 600">${text}${mark}</span>`;
 		}
+		// The notice can hold an employee's Explanation: always text, never HTML.
+		if (column.fieldname === "notice") return frappe.utils.escape_html(value || "");
 		value = default_formatter(value, row, column, data);
 		if (column.fieldname === "actual_attended" && data && data.actual_attended) return `<b>${value}</b>`;
 		if (["late", "early"].includes(column.fieldname) && data && data[column.fieldname]) {

@@ -29,7 +29,7 @@ from frappe import _
 from frappe.utils import add_days, cint, date_diff, flt, getdate, today
 
 from zk_push import attendance_lock
-from zk_push.attendance import default_shift, justification_label
+from zk_push.attendance import justification_label, pick_shift, shift_assignments
 from zk_push.time_card import (
 	Day,
 	compute_day,
@@ -70,7 +70,12 @@ def execute(filters=None):
 	if frozen:
 		rows = [r for r in rows if not frozen.covers(r.employee, r.attendance_date)] + frozen.attendance
 		rows.sort(key=lambda r: (r.employee, r.attendance_date))
-		add_justifications(rows)  # cards saved before the justification was part of them
+		# The justification as it is now: a request decided after the period closed (HR rejecting it, say)
+		# does not save the card again.
+		for r in frozen.attendance:
+			r.pop("justification", None)
+			r.pop("justification_state", None)
+		add_justifications(rows)
 	unpaid_leave = unpaid_shares()
 
 	data, totals, row_shift = [], Day(), {}
@@ -199,12 +204,25 @@ def attendance_rows(filters, ignore_permissions=False):
 		ignore_permissions=ignore_permissions,
 	)
 	add_justifications(rows)
-	# HR marked the day, or an Attendance Request without a shift made it: the employee's only shift
-	# that day stands in, so the day gets its figures (and is saved with it when the period closes).
-	for r in rows:
-		if not r.shift:
-			r.shift = default_shift(r.employee, r.attendance_date)
+	fill_missing_shifts(rows, filters.from_date, filters.to_date)
 	return rows
+
+
+def fill_missing_shifts(rows, from_date, to_date):
+	"""HR marked the day, or an Attendance Request without a shift made it: the employee's only shift that
+	day (attendance.pick_shift) stands in, so the day gets its figures (and is saved with it when the
+	period closes)."""
+	missing = [r for r in rows if not r.shift]
+	if not missing:
+		return
+	employees = {r.employee for r in missing}
+	assignments = shift_assignments(employees, from_date, to_date)
+	defaults = dict(
+		frappe.get_all("Employee", filters={"name": ("in", list(employees))}, fields=["name", "default_shift"],
+			as_list=True)
+	)  # fmt: skip
+	for r in missing:
+		r.shift = pick_shift(assignments.get(r.employee, []), defaults.get(r.employee), r.attendance_date, None)
 
 
 def add_justifications(rows):
