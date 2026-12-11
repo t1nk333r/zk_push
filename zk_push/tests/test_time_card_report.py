@@ -298,6 +298,9 @@ class TestTimeCardReport(FrappeTestCase):
 		titles = load_workbook(BytesIO(build(frappe._dict(filters)))).sheetnames  # one sheet per employee
 		for employee in (self.employee, self.other):
 			self.assertIn(frappe.db.get_value("Employee", employee, "employee_name")[:28], titles)
+		# Selected -> Excel Time Card: only the ticked employees' sheets.
+		titles = load_workbook(BytesIO(build(frappe._dict(filters), [self.other]))).sheetnames
+		self.assertEqual(titles, [frappe.db.get_value("Employee", self.other, "employee_name")[:28]])
 
 		content = build(frappe._dict({**filters, "employee": self.employee, "monthly_salary": 7000, "gosi_percent": 9.75}))
 		sheet = load_workbook(BytesIO(content)).active

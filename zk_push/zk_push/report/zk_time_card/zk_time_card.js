@@ -68,13 +68,29 @@ frappe.query_reports["ZK Time Card"] = {
 			depends_on: "pay_overtime",
 		},
 	],
+	// Tick rows for Selected -> Export / Excel Time Card.
+	get_datatable_options(options) {
+		return Object.assign(options, { checkboxColumn: true });
+	},
 	onload(report) {
-		report.page.add_inner_button(__("Excel Time Card"), () => {
+		const excel = (employees) =>
 			// Same filters as on screen; one sheet per employee, ready to print.
 			open_url_post("/api/method/zk_push.zk_push.report.zk_time_card.time_card_excel.download", {
 				filters: JSON.stringify(report.get_filter_values()),
+				...(employees ? { employees: JSON.stringify(employees) } : {}),
 			});
-		});
+		report.page.add_inner_button(__("Excel Time Card"), () => excel());
+		report.page.add_inner_button(__("Export"), () => zk_export_selected(report), __("Selected"));
+		report.page.add_inner_button(
+			__("Excel Time Card"),
+			() => {
+				// The whole period of each employee with a ticked row.
+				const employees = [...new Set(zk_checked_indexes(report).map((i) => report.data[i].employee))];
+				if (employees.length) excel(employees);
+				else frappe.msgprint(__("Tick a row of each employee to include first."));
+			},
+			__("Selected")
+		);
 	},
 	formatter(value, row, column, data, default_formatter) {
 		// Days flagged for review (one punch, short hours, no shift): status and notice in orange. A day an
@@ -94,3 +110,45 @@ frappe.query_reports["ZK Time Card"] = {
 		return value;
 	},
 };
+
+// zk_checked_indexes and zk_export_selected are the same in ZK Time Card and ZK Unmatched Users: keep
+// them in step (report scripts load as globals).
+// The rows ticked in the report, as indexes into report.data.
+function zk_checked_indexes(report) {
+	return (report.datatable?.rowmanager.getCheckedRows() || [])
+		.map(Number)
+		.filter((i) => Number.isInteger(i) && report.data[i]);
+}
+
+// The desk's Export, limited to the ticked rows (export_query's visible_idx).
+function zk_export_selected(report) {
+	const visible_idx = zk_checked_indexes(report);
+	if (!visible_idx.length) {
+		frappe.msgprint(__("Tick the rows to export first."));
+		return;
+	}
+	const dialog = frappe.report_utils.get_export_dialog(
+		__(report.report_name),
+		[],
+		({ file_format, export_in_background, csv_delimiter, csv_quoting }) => {
+			report.make_access_log("Export", file_format);
+			const filters = report.get_filter_values(true);
+			const args = {
+				cmd: "frappe.desk.query_report.export_query",
+				report_name: report.report_name,
+				custom_columns: [],
+				file_format_type: file_format,
+				filters,
+				applied_filters: report.get_applied_filters(filters),
+				visible_idx,
+				csv_delimiter,
+				csv_quoting,
+				export_in_background,
+			};
+			if (export_in_background) frappe.call({ method: args.cmd, args });
+			else open_url_post(frappe.request.url, args);
+			dialog.hide();
+		}
+	);
+	dialog.show();
+}

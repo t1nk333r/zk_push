@@ -229,6 +229,54 @@ def map_pin(device: str, pin: str, employee: str, overwrite: bool = False) -> in
 	return waiting
 
 
+def map_pins(mappings: list[dict], overwrite: bool = False) -> dict:
+	"""map_pin for several device users at once (ZK Unmatched Users -> Map Selected). Each mapping is
+	{device, pin, employee}. One that fails is rolled back alone and reported; the rest go through.
+	Returns {"mapped": n, "punches": waiting punches queued, "errors": [{pin, employee, error}]}."""
+	result = {"mapped": 0, "punches": 0, "errors": []}
+	pins_of = {}
+	for m in mappings:
+		pins_of.setdefault(m.get("employee"), set()).add(m.get("pin"))
+	for m in mappings:
+		device, pin, employee = m.get("device"), m.get("pin"), m.get("employee")
+		if not (pin and employee):
+			continue
+		if len(pins_of[employee]) > 1:
+			# An employee has one Attendance Device ID: the second would silently replace the first.
+			error = _("{0} is picked for more than one device user.").format(employee)
+			result["errors"].append({"pin": pin, "employee": employee, "error": error})
+			continue
+		savepoint = "zk_map_pin"
+		frappe.db.savepoint(savepoint)
+		try:
+			result["punches"] += map_pin(device, pin, employee, overwrite=overwrite)
+			result["mapped"] += 1
+		except (frappe.ValidationError, frappe.PermissionError) as e:
+			frappe.db.rollback(save_point=savepoint)
+			frappe.clear_messages()
+			result["errors"].append({"pin": pin, "employee": employee, "error": _error_text(e)})
+	return result
+
+
+def suggest_employees(names: list[str]) -> dict:
+	"""{name on the device: employee} where exactly one active employee without an Attendance Device ID,
+	that the user may read, has that name (case and extra spaces ignored)."""
+	wanted = {" ".join(n.split()).lower() for n in names if n and n.strip()}
+	if not wanted:
+		return {}
+	found = {}
+	for e in frappe.get_list(
+		"Employee",
+		filters={"status": "Active", "attendance_device_id": ("is", "not set")},
+		fields=["name", "employee_name"],
+		limit_page_length=0,
+	):
+		key = " ".join((e.employee_name or "").split()).lower()
+		if key in wanted:
+			found.setdefault(key, []).append(e.name)
+	return {key: matches[0] for key, matches in found.items() if len(matches) == 1}
+
+
 def on_employee_update(doc, method=None):
 	"""When an employee gets (or changes) an Attendance Device ID, pick up their unmatched punches."""
 	if doc.get("attendance_device_id") and doc.has_value_changed("attendance_device_id"):

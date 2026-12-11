@@ -61,12 +61,23 @@ MAX_EMPLOYEES = 300
 
 
 @frappe.whitelist(methods=["POST"])
-def download(filters: str | dict):
+def download(filters: str | dict, employees: str | list | None = None):
+	"""employees: only these employees' sheets (the report's Selected -> Excel Time Card)."""
 	# The same checks as opening the report (roles, disabled, report access on Attendance); the
 	# rows themselves follow User Permissions (execute uses get_list).
 	get_report_doc("ZK Time Card")
 	filters = check_filters(json.loads(filters) if isinstance(filters, str) else filters)
-	content = build(filters)
+	if isinstance(employees, str):
+		employees = json.loads(employees)
+	if employees is not None:
+		if not isinstance(employees, list) or not employees or not all(isinstance(e, str) for e in employees):
+			frappe.throw(_("Pick at least one employee"))
+		if filters.employee and filters.employee not in employees:
+			frappe.throw(_("The Employee filter is not among the selected employees"))
+		# One employee: run the report for them alone, so the sheet gets the pay estimate.
+		if len(set(employees)) == 1:
+			filters.employee, employees = employees[0], None
+	content = build(filters, employees)
 	name = "Time Card"
 	# The filename goes into a header: ASCII only.
 	employee = re.sub(r"[^\w.-]+", " ", filters.employee or "", flags=re.ASCII).strip()
@@ -77,9 +88,13 @@ def download(filters: str | dict):
 	frappe.response["type"] = "binary"
 
 
-def build(filters) -> bytes:
+def build(filters, employees=None) -> bytes:
 	# Minutes, so the totals can be added up here.
 	_columns, rows, _message, _chart, cards = execute({**filters, "in_minutes": 1})
+	if employees is not None:
+		# A filter on the report's rows: it cannot add anyone the report does not show this user.
+		employees = set(employees)
+		rows = [row for row in rows if row["employee"] in employees]
 	# The pay estimate, or the message saying why there is none.
 	pay = [c for c in cards if c.get("datatype") == "Currency" or c["label"] == _("Pay Estimate")]
 	date_format = frappe.db.get_default("date_format") or "dd-mm-yyyy"  # same codes in Excel

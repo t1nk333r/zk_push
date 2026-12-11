@@ -300,6 +300,10 @@ stops anyone on the LAN from reading or wiping the device over TCP 4370.
 
 Set **Employee → Attendance Device ID** to the person's user ID on the device. Or open the
 **ZK Unmatched Users** report and click **Map**, which also processes their waiting punches.
+To map many at once, tick them and use **Selected → Map**: pick an employee on each row (an employee
+whose name matches the name on the device is filled in), and rows left blank are skipped. A row that
+cannot be mapped is listed, and the rest still go through. **Selected → Export** downloads the ticked
+rows.
 
 The site matches on Attendance Device ID, not the Employee ID, so the two can differ. Device user IDs
 must be unique across all devices, because ERPNext has one Attendance Device ID per employee. For a
@@ -502,7 +506,9 @@ see only the Attendance they may read.
 - *Show Durations in Minutes* shows 01:18 as 78.
 
 The **Excel Time Card** button downloads the same rows as a print-ready workbook, one sheet per
-employee, landscape on A4 with signature lines.
+employee, landscape on A4 with signature lines. Tick rows and use **Selected → Export** for just
+those rows as Excel or CSV, or **Selected → Excel Time Card** for the whole period of each ticked
+employee.
 
 **Pay estimate.** Select one Employee, a *Monthly Salary* and at most 31 days (one pay month), and
 the totals add a rough estimate of that month's pay. It deducts:

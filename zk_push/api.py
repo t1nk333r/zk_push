@@ -44,6 +44,26 @@ def map_pin(device: str, pin: str, employee: str, overwrite: int | bool = 0) -> 
 
 
 @frappe.whitelist(methods=["POST"])
+def map_pins(mappings: str | list, overwrite: int | bool = 0) -> dict:
+	"""Map several device users at once: mappings is a list of {device, pin, employee}."""
+	frappe.only_for(MANAGER_ROLES)
+	if isinstance(mappings, str):
+		mappings = json.loads(mappings)
+	if not isinstance(mappings, list) or not all(isinstance(m, dict) for m in mappings):
+		frappe.throw(frappe._("Send a list of device users to map"))
+	return processing.map_pins(mappings, overwrite=bool(int(overwrite)))
+
+
+@frappe.whitelist()
+def suggest_employees(names: str | list) -> dict:
+	"""Employees whose name matches the name typed on the device, to prefill Map Selected."""
+	frappe.only_for(MANAGER_ROLES)
+	if isinstance(names, str):
+		names = json.loads(names)
+	return processing.suggest_employees([n for n in names or [] if isinstance(n, str)])
+
+
+@frappe.whitelist(methods=["POST"])
 def queue_command(device: str, command: str) -> int:
 	frappe.only_for(MANAGER_ROLES)
 	doc = frappe.get_doc({"doctype": "ZK Device Command", "device": device, "command": command})
