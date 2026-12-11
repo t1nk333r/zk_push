@@ -77,12 +77,38 @@ class TestTimeCardReport(FrappeTestCase):
 		rows, cards = report(employee=self.employee)
 
 		morning, evening = rows["2026-10-05"], rows["2026-10-06"]
-		self.assertEqual((morning["status"], morning["notice"]), ("Present", "One punch: no clock out"))
+		self.assertEqual((morning["status"], morning["notice"]), ("Present", "One punch: no clock out (not justified)"))
 		self.assertEqual((morning["early"], morning["work"]), ("01:00", "08:00"))
-		self.assertEqual((evening["status"], evening["notice"]), ("Present", "One punch: no clock in"))
+		self.assertEqual((evening["status"], evening["notice"]), ("Present", "One punch: no clock in (not justified)"))
 		self.assertEqual((evening["clock_in"], evening["clock_out"]), ("", "17:05"))
 		self.assertEqual((evening["late"], evening["work"]), ("01:00", "08:00"))
 		self.assertEqual((cards["Present"], cards["Absent"]), (2, 0))
+
+	def test_notice_shows_the_justification(self):
+		from zk_push.attendance import validate_justification
+
+		attendance(self.employee, "2026-10-07", "Absent", "07:57")
+		request = frappe.get_doc(
+			{
+				"doctype": "Attendance Request",
+				"employee": self.employee,
+				"from_date": "2026-10-07",
+				"to_date": "2026-10-07",
+				"reason": "On Duty",
+				"explanation": "",
+			}
+		)
+		self.assertRaises(frappe.MandatoryError, validate_justification, request)
+		request.zk_justification = "Other"
+		self.assertRaises(frappe.MandatoryError, validate_justification, request)
+		request.zk_justification = "Forgot to Punch Out"
+		request.insert(ignore_permissions=True)
+
+		rows, _cards = report(employee=self.employee)
+		self.assertEqual(
+			rows["2026-10-07"]["notice"], "One punch: no clock out: Forgot to Punch Out (justification pending)"
+		)
+		self.assertTrue(rows["2026-10-07"]["review"])
 
 	def test_no_punches_counts_the_shift(self):
 		attendance(self.employee, "2026-10-07", "Present")

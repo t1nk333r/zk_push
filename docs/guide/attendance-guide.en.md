@@ -221,7 +221,9 @@ HR User, Attendance Period Manager, IT and System Manager can open it.
 ![ZK Time Card](img/hr-19-time-card.png)
 
 Each row shows the shift, clock in and out, Late, Early, OT and work time. A One Punch day shows
-*Present ⚠* with a notice; the missing punch counts as 60 minutes (by default) of Late or Early, unless an approved
+*Present ⚠* with a notice that names the missing punch and the employee's justification, for example
+*One punch: no clock out: Forgot to Punch Out (justification pending)*, or *(not justified)* when
+there is none. Once approved the day is no longer orange. The missing punch counts as 60 minutes (by default) of Late or Early, unless an approved
 request covers the day. After the period locks, the report shows the saved time card, so later edits
 do not change a closed period.
 
@@ -275,10 +277,13 @@ Open **Attendance Request** and click **Add Attendance Request**.
 
 1. **Employee**: pick yourself.
 2. **From Date** and **To Date**: the day or days to justify.
-3. **Half Day**: tick it if you worked only half the day.
+3. **Shift**: filled in when you have only one shift; with several, pick the one for those days.
 4. **Reason**: *On Duty* (work outside the office, forgot to punch) or *Work From Home*.
-5. **Explanation**: what happened. You can attach a document with the paperclip in the sidebar.
-6. **Save**.
+5. **Justification** (required): *Forgot to Punch In*, *Forgot to Punch Out*, *Device Not Working* or
+   *Other*.
+6. **Explanation**: what happened. Required when the justification is *Other*. You can attach a
+   document with the paperclip in the sidebar.
+7. **Save**.
 
 ![New Attendance Request](img/emp-02-new-request.png)
 

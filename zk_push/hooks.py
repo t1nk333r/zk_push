@@ -27,6 +27,9 @@ after_migrate = [
 after_install = ["zk_push.attendance.after_install", "zk_push.roles.setup", "zk_push.attendance_lock.setup"]
 before_uninstall = "zk_push.install.before_uninstall"
 
+# Fills in the employee's shift on a new Attendance Request (zk_push.attendance.request_shift).
+doctype_js = {"Attendance Request": "public/js/attendance_request.js"}
+
 # Commands that set a device user's password are for System Managers and IT only (HR Managers may
 # read the other commands).
 permission_query_conditions = {
@@ -46,7 +49,11 @@ doc_events = {
 	},
 	# Period lock and manager approval: zk_push.attendance_lock.
 	"Attendance Request": {
-		"validate": "zk_push.attendance_lock.validate_request",
+		"validate": [
+			"zk_push.attendance.prepare_request",
+			"zk_push.attendance.validate_justification",
+			"zk_push.attendance_lock.validate_request",
+		],
 		"before_cancel": "zk_push.attendance_lock.check_lock",
 		"on_trash": "zk_push.attendance_lock.check_lock",
 		"on_update": "zk_push.attendance_lock.on_request_update",

@@ -429,6 +429,16 @@ HRMS marks a day with only a clock in, or only a clock out, as **Absent**. ZK Pu
 this day."* HR filters the Attendance list on **One Punch = Yes**. If the employee worked, approve an
 **Attendance Request** for the day; it turns Present and the flag clears.
 
+Every Attendance Request needs a **Justification**: *Forgot to Punch In*, *Forgot to Punch Out*,
+*Device Not Working* or *Other*. With *Other*, **Explanation** is required too. The server checks
+both while the request is a draft, so a REST or mobile app save cannot skip them. Requests made before
+the field existed can still be approved without one.
+
+A request is for whole days: ZK Push hides **Half Day** (a half day off is a Leave Application). When
+the employee has only one shift for those days (all their active Shift Assignments name the same one,
+or with none, their Default Shift), **Shift** is filled in, so the Attendance HRMS makes from the
+request has a shift and the time card can work out its figures. With several shifts they pick.
+
 ### Pay period lock and manager approval
 
 Both are off until you turn them on in **ZK Push Settings → Attendance Period Lock**.
@@ -475,9 +485,15 @@ see only the Attendance they may read.
   overtime.
 - **Work Time** is the part of the shift attended. **ATT Time** is clock in to clock out.
   **Actual ATT** is Work Time plus OT Time, the time to pay.
-- **One punch** days show as Present ⚠ with a notice. The missing punch counts as *Missing Punch
+- **One punch** days show as Present ⚠ with a notice that names the missing punch and the
+  justification of the Attendance Request covering the day, and its state: *One punch: no clock
+  out: Forgot to Punch Out (justification pending)*, *(approved)* or *(not justified)*. For *Other*
+  the notice shows the Explanation. Other days a request covers show its justification too. An
+  approved day is not orange. The missing punch counts as *Missing Punch
   Counts As* minutes (default 60) of Late or Early, unless an approved Attendance Request covers the
   day.
+- A day whose Attendance has no shift uses the employee's only shift that day (see One Punch days); with
+  several, the notice asks for one.
 - A Present or Work From Home day with no punches (marked by HR or by an Attendance Request) counts
   as the whole shift. A Half Day counts as half.
 - On a Half Day with leave, the leave half is neither Late nor Early.
