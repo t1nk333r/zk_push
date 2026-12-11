@@ -102,13 +102,22 @@ def on_submit(doc, method=None):
 		doc.add_comment("Comment", _("One punch: only one clock in/out. HR needs to check this day."))
 
 
+def employee_writing(doc) -> bool:
+	"""Whether the Attendance Request is still the employee's to write: new, or a draft not yet sent for
+	approval (without Manager Approval every draft). Once sent, the approver and HR must not have it
+	changed under them (attendance_lock.validate_request refuses any change of REQUEST_CONTENT)."""
+	if doc.is_new():
+		return True
+	before = doc.get_doc_before_save()
+	return doc.docstatus == 0 and (
+		not before or (before.docstatus == 0 and before.get("workflow_state") in (None, "", "Draft"))
+	)
+
+
 def validate_justification(doc, method=None):
 	"""Attendance Request validate: a justification from the list, and an Explanation for Other. Checked
-	on the server too: a REST or mobile app save does not run the form's rules. Only while the employee
-	writes it (see WHILE_DRAFT); the approver cannot change it anyway."""
-	before = None if doc.is_new() else doc.get_doc_before_save()
-	state = before.get("workflow_state") if before else None
-	if doc.docstatus != 0 or (before and (before.docstatus != 0 or state not in (None, "", "Draft"))):
+	on the server too: a REST or mobile app save does not run the form's rules."""
+	if not employee_writing(doc):
 		return
 	choice = doc.get(JUSTIFICATION)
 	if choice not in JUSTIFICATIONS:
@@ -125,39 +134,66 @@ def validate_justification(doc, method=None):
 		)
 
 
+def shift_assignments(employees, from_date, to_date):
+	"""{employee: [assignment]} of the submitted Shift Assignments overlapping the days, Inactive ones
+	included: an assignment that ended is set Inactive, but still was the shift on its days."""
+	result = {}
+	for a in frappe.get_all(
+		"Shift Assignment",
+		filters={"employee": ("in", list(employees)), "docstatus": 1, "start_date": ("<=", to_date)},
+		or_filters=[["end_date", "is", "not set"], ["end_date", ">=", from_date]],
+		fields=["employee", "shift_type", "start_date", "end_date", "status"],
+	):
+		result.setdefault(a.employee, []).append(a)
+	return result
+
+
+def pick_shift(assignments, default, from_date, to_date):
+	"""The one shift of every day from_date .. to_date, or None. As HRMS (AttendanceRequest.validate_shifts
+	in later versions, and auto attendance): a day's shift is its assignment (Active, or Inactive after it
+	ended: one set Inactive before its end was stopped), else the Default Shift."""
+	from_date, to_date, now = getdate(from_date), getdate(to_date or from_date), getdate(today())
+	found = None
+	for i in range(date_diff(to_date, from_date) + 1):
+		day = add_days(from_date, i)
+		shifts = {
+			a.shift_type
+			for a in assignments
+			if getdate(a.start_date) <= day
+			and (not a.end_date or day <= getdate(a.end_date))
+			and (a.status == "Active" or (a.end_date and getdate(a.end_date) < now))
+		} or ({default} if default else set())
+		if not shifts:
+			continue  # no shift that day: it does not decide
+		if len(shifts) > 1 or (found and shifts != {found}):
+			return None
+		found = next(iter(shifts))
+	return found
+
+
 def default_shift(employee, from_date, to_date=None):
-	"""The employee's shift for these days when there is only one: the shift of their active Shift
-	Assignments, if they all have the same one, else (no assignment) their Default Shift. None when there
-	are several, so they pick."""
+	"""The employee's shift for these days when there is only one (see pick_shift), else None, so they
+	pick."""
 	if not employee or not from_date:
 		return None
 	to_date = to_date or from_date
-	assigned = set(
-		frappe.get_all(
-			"Shift Assignment",
-			filters={"employee": employee, "docstatus": 1, "status": "Active", "start_date": ("<=", to_date)},
-			or_filters=[["end_date", "is", "not set"], ["end_date", ">=", from_date]],
-			pluck="shift_type",
-		)
-	)
-	if len(assigned) == 1:
-		return assigned.pop()
-	if assigned:
-		return None
-	return frappe.db.get_value("Employee", employee, "default_shift") or None
+	assignments = shift_assignments([employee], from_date, to_date).get(employee, [])
+	default = frappe.db.get_value("Employee", employee, "default_shift")
+	return pick_shift(assignments, default, from_date, to_date)
 
 
 @frappe.whitelist()
 def request_shift(employee: str, from_date: str, to_date: str | None = None):
 	"""For the Attendance Request form: the shift to fill in (see default_shift)."""
 	frappe.has_permission("Employee", "read", employee, throw=True)
-	return default_shift(employee, from_date, to_date)
+	return default_shift(employee, getdate(from_date), getdate(to_date) if to_date else None)
 
 
 def prepare_request(doc, method=None):
-	"""Attendance Request validate, while a draft: whole days only (Half Day is hidden), and the
-	employee's shift when they have only one, so the Attendance HRMS makes from it has a shift."""
-	if doc.docstatus != 0:
+	"""Attendance Request validate, while the employee writes it: whole days only (Half Day is hidden),
+	and the employee's shift when they have only one, so the Attendance HRMS makes from it has a shift.
+	Runs after HRMS's own validate (which in later versions fills the shift the same way)."""
+	if not employee_writing(doc):
 		return
 	doc.half_day, doc.half_day_date = 0, None
 	if not doc.shift:

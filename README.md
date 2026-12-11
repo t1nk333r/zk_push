@@ -435,8 +435,8 @@ both while the request is a draft, so a REST or mobile app save cannot skip them
 the field existed can still be approved without one.
 
 A request is for whole days: ZK Push hides **Half Day** (a half day off is a Leave Application). When
-the employee has only one shift for those days (all their active Shift Assignments name the same one,
-or with none, their Default Shift), **Shift** is filled in, so the Attendance HRMS makes from the
+the employee has only one shift for those days (each day's Shift Assignment, including one that has
+ended, else their Default Shift, as HRMS works it out), **Shift** is filled in, so the Attendance HRMS makes from the
 request has a shift and the time card can work out its figures. With several shifts they pick.
 
 ### Pay period lock and manager approval

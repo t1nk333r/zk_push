@@ -70,6 +70,7 @@ class TestTimeCardReport(FrappeTestCase):
 		self.other = make_employee("zk_time_card_other@example.com", company="_Test Company")
 		for emp in (self.employee, self.other):
 			frappe.db.delete("Attendance", {"employee": emp})
+			frappe.db.delete("Attendance Request", {"employee": emp})
 
 	def test_one_punch_is_present_with_a_notice(self):
 		attendance(self.employee, "2026-10-05", "Absent", "07:57")  # morning: forgot to clock out
@@ -109,6 +110,25 @@ class TestTimeCardReport(FrappeTestCase):
 			rows["2026-10-07"]["notice"], "One punch: no clock out: Forgot to Punch Out (justification pending)"
 		)
 		self.assertTrue(rows["2026-10-07"]["review"])
+
+	def test_pick_shift(self):
+		from datetime import date
+
+		from zk_push.attendance import pick_shift
+
+		def a(shift, start, end, status="Active"):
+			return frappe._dict(shift_type=shift, start_date=start, end_date=end, status=status)
+
+		# An assignment that ended is set Inactive but was still the shift; one stopped early was not.
+		ended = [a("Morning", date(2026, 1, 1), date(2026, 6, 30), "Inactive")]
+		self.assertEqual(pick_shift(ended, "Night", date(2026, 3, 1), date(2026, 3, 2)), "Morning")
+		stopped = [a("Morning", date(2026, 1, 1), date(2099, 1, 1), "Inactive")]
+		self.assertEqual(pick_shift(stopped, "Night", date(2026, 3, 1), None), "Night")
+		# Days with different shifts, or two shifts on one day: the employee picks.
+		changes = [a("Morning", date(2026, 1, 1), date(2026, 3, 1))]
+		self.assertIsNone(pick_shift(changes, "Night", date(2026, 3, 1), date(2026, 3, 2)))
+		both = [a("Morning", date(2026, 1, 1), None), a("Night", date(2026, 1, 1), None)]
+		self.assertIsNone(pick_shift(both, None, date(2026, 3, 1), None))
 
 	def test_no_punches_counts_the_shift(self):
 		attendance(self.employee, "2026-10-07", "Present")

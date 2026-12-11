@@ -3,6 +3,10 @@
 // An employee with one shift gets it filled in; with several they pick. The server does the same on
 // save (zk_push.attendance.prepare_request).
 frappe.ui.form.on("Attendance Request", {
+	// The form object is reused for the next request opened: forget what was filled in for this one.
+	onload(frm) {
+		frm.zk_filled_shift = null;
+	},
 	employee: fill_shift,
 	from_date: fill_shift,
 	to_date: fill_shift,
