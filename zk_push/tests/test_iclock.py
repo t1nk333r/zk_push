@@ -633,6 +633,32 @@ class TestIclock(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):  # pin already used by first employee
 			processing.map_pin(SN, "8002", other)
 
+	def test_map_pins(self):
+		device_request("cdata")
+		self.enable_device()
+		device_request("cdata", "POST", "8003\t2026-11-05 08:00:00\t0\t1\n8004\t2026-11-05 08:00:00\t0\t1\n", table="ATTLOG")
+		processing.process_pending()
+		other = make_employee("zk_push_test3@example.com", company="_Test Company")
+
+		result = processing.map_pins(
+			[
+				{"device": SN, "pin": "8003", "employee": other},
+				{"device": SN, "pin": "8004", "employee": self.employee},  # already has 7001: not overwritten
+				{"device": SN, "pin": "8005", "employee": ""},  # left blank: skipped
+			]
+		)
+		self.assertEqual((result["mapped"], result["punches"]), (1, 1))
+		self.assertEqual([e["pin"] for e in result["errors"]], ["8004"])
+		self.assertEqual(frappe.db.get_value("Employee", other, "attendance_device_id"), "8003")
+		self.assertEqual(frappe.db.get_value("Employee", self.employee, "attendance_device_id"), "7001")
+
+		# One employee for two device users: neither is mapped.
+		third = make_employee("zk_push_test4@example.com", company="_Test Company")
+		result = processing.map_pins(
+			[{"device": SN, "pin": "8004", "employee": third}, {"device": SN, "pin": "8006", "employee": third}]
+		)
+		self.assertEqual((result["mapped"], len(result["errors"])), (0, 2))
+
 	def test_summary_and_report(self):
 		device_request("cdata")
 		self.enable_device()
