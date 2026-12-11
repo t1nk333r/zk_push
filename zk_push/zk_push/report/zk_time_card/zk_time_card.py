@@ -29,7 +29,7 @@ from frappe import _
 from frappe.utils import add_days, cint, date_diff, flt, getdate, today
 
 from zk_push import attendance_lock
-from zk_push.attendance import justification_label
+from zk_push.attendance import default_shift, justification_label
 from zk_push.time_card import (
 	Day,
 	compute_day,
@@ -199,6 +199,11 @@ def attendance_rows(filters, ignore_permissions=False):
 		ignore_permissions=ignore_permissions,
 	)
 	add_justifications(rows)
+	# HR marked the day, or an Attendance Request without a shift made it: the employee's only shift
+	# that day stands in, so the day gets its figures (and is saved with it when the period closes).
+	for r in rows:
+		if not r.shift:
+			r.shift = default_shift(r.employee, r.attendance_date)
 	return rows
 
 

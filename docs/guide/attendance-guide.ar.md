@@ -281,7 +281,7 @@ Forgot to Punch Out (justification pending)*، أو *(not justified)* إن لم 
 
 1. **Employee**: اختر نفسك.
 2. **From Date** و**To Date**: اليوم أو الأيام المراد تبريرها.
-3. **Half Day**: علّمه إن عملت نصف يوم فقط.
+3. **Shift** (الوردية): تُملأ تلقائياً إن كانت لك وردية واحدة، وإن كانت لك أكثر من وردية فاختر وردية تلك الأيام.
 4. **Reason**: *On Duty* (عمل خارج المكتب أو نسيان البصمة) أو *Work From Home* (عمل من المنزل).
 5. **Justification** (المبرر، إلزامي): *Forgot to Punch In* (نسيت بصمة الدخول)، *Forgot to Punch Out*
    (نسيت بصمة الخروج)، *Device Not Working* (الجهاز لا يعمل) أو *Other* (أخرى).

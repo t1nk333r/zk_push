@@ -277,7 +277,7 @@ Open **Attendance Request** and click **Add Attendance Request**.
 
 1. **Employee**: pick yourself.
 2. **From Date** and **To Date**: the day or days to justify.
-3. **Half Day**: tick it if you worked only half the day.
+3. **Shift**: filled in when you have only one shift; with several, pick the one for those days.
 4. **Reason**: *On Duty* (work outside the office, forgot to punch) or *Work From Home*.
 5. **Justification** (required): *Forgot to Punch In*, *Forgot to Punch Out*, *Device Not Working* or
    *Other*.

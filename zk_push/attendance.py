@@ -50,8 +50,13 @@ CUSTOM_FIELDS = {
 		}
 	],
 }
-# HRMS's Explanation, required when the justification is Other.
-PROPERTY_SETTERS = (("Attendance Request", "explanation", "mandatory_depends_on", f"eval:doc.{JUSTIFICATION} == '{OTHER}'"),)
+# HRMS's Explanation, required when the justification is Other. Half Day is hidden: a request is for
+# whole days (a half day is leave, see Leave Application).
+PROPERTY_SETTERS = (
+	("Attendance Request", "explanation", "mandatory_depends_on", f"eval:doc.{JUSTIFICATION} == '{OTHER}'"),
+	("Attendance Request", "half_day", "hidden", "1"),
+	("Attendance Request", "half_day_date", "hidden", "1"),
+)
 
 
 def setup_fields():
@@ -59,7 +64,8 @@ def setup_fields():
 
 	create_custom_fields(CUSTOM_FIELDS, update=True)
 	for doctype, field, prop, value in PROPERTY_SETTERS:
-		make_property_setter(doctype, field, prop, value, "Code", validate_fields_for_doctype=False)
+		fieldtype = "Check" if prop == "hidden" else "Code"
+		make_property_setter(doctype, field, prop, value, fieldtype, validate_fields_for_doctype=False)
 
 
 def after_install():
@@ -117,6 +123,45 @@ def validate_justification(doc, method=None):
 			frappe.MandatoryError,
 			title=_("Explanation Required"),
 		)
+
+
+def default_shift(employee, from_date, to_date=None):
+	"""The employee's shift for these days when there is only one: the shift of their active Shift
+	Assignments, if they all have the same one, else (no assignment) their Default Shift. None when there
+	are several, so they pick."""
+	if not employee or not from_date:
+		return None
+	to_date = to_date or from_date
+	assigned = set(
+		frappe.get_all(
+			"Shift Assignment",
+			filters={"employee": employee, "docstatus": 1, "status": "Active", "start_date": ("<=", to_date)},
+			or_filters=[["end_date", "is", "not set"], ["end_date", ">=", from_date]],
+			pluck="shift_type",
+		)
+	)
+	if len(assigned) == 1:
+		return assigned.pop()
+	if assigned:
+		return None
+	return frappe.db.get_value("Employee", employee, "default_shift") or None
+
+
+@frappe.whitelist()
+def request_shift(employee: str, from_date: str, to_date: str | None = None):
+	"""For the Attendance Request form: the shift to fill in (see default_shift)."""
+	frappe.has_permission("Employee", "read", employee, throw=True)
+	return default_shift(employee, from_date, to_date)
+
+
+def prepare_request(doc, method=None):
+	"""Attendance Request validate, while a draft: whole days only (Half Day is hidden), and the
+	employee's shift when they have only one, so the Attendance HRMS makes from it has a shift."""
+	if doc.docstatus != 0:
+		return
+	doc.half_day, doc.half_day_date = 0, None
+	if not doc.shift:
+		doc.shift = default_shift(doc.employee, doc.from_date, doc.to_date)
 
 
 def justification_label(choice, explanation, reason=None) -> str:
