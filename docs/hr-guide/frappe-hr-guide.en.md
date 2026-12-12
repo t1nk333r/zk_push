@@ -90,9 +90,12 @@ For a day you worked but that shows Absent or is missing a punch (work outside t
 punch):
 
 1. Tap **Request Attendance**.
-2. Fill in **From Date** and **To Date**, tick **Half Day** if it was half a day, choose the
-   **Reason** (*On Duty* or *Work From Home*) and write an **Explanation**.
-3. Tap **Save**. The request is saved as **Draft**, and **Approver** shows your manager.
+2. Fill in **From Date** and **To Date** (whole days: for half a day off, request a leave), choose the
+   **Reason** (*On Duty* or *Work From Home*) and the **Justification** (required): *Forgot to Punch
+   In*, *Forgot to Punch Out*, *Device Not Working* or *Other*. Write an **Explanation**; it is
+   required with *Other*.
+3. Tap **Save**. The request is saved as **Draft**; **Shift** is filled in when you have one shift, and
+   **Approver** shows your manager.
 4. Tap **Actions → Send for Approval**. It goes to your manager (*Pending Manager*).
 
 <p>
