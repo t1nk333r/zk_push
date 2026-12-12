@@ -10,8 +10,15 @@ frappe.query_reports["ZK Time Card"] = {
 			reqd: 1,
 			default: frappe.datetime.month_start(),
 		},
-		{ fieldname: "to_date", label: __("To Date"), fieldtype: "Date", reqd: 1, default: frappe.datetime.get_today() },
-		{ fieldname: "employee", label: __("Employee"), fieldtype: "Link", options: "Employee" },
+		{
+			fieldname: "to_date",
+			label: __("To Date"),
+			fieldtype: "Date",
+			reqd: 1,
+			default: frappe.datetime.get_today(),
+			on_change: zk_fill_salary,
+		},
+		{ fieldname: "employee", label: __("Employee"), fieldtype: "Link", options: "Employee", on_change: zk_fill_salary },
 		{ fieldname: "company", label: __("Company"), fieldtype: "Link", options: "Company" },
 		{ fieldname: "overtime_after", label: __("OT Starts After (min)"), fieldtype: "Int", default: 60 },
 		{ fieldname: "missing_punch", label: __("Missing Punch Counts As (min)"), fieldtype: "Int", default: 60 },
@@ -26,6 +33,7 @@ frappe.query_reports["ZK Time Card"] = {
 			fieldname: "monthly_salary",
 			label: __("Monthly Salary (basic + allowances)"),
 			fieldtype: "Currency",
+			description: __("Filled in from the employee's Salary Structure when there is one; you can change it."),
 			depends_on: "employee",
 		},
 		{
@@ -151,4 +159,41 @@ function zk_export_selected(report) {
 		}
 	);
 	dialog.show();
+}
+
+const ZK_SALARY_FIELDS = ["monthly_salary", "basic_salary", "gosi_wage"];
+
+// The pay estimate's salary fields from the employee's Salary Structure Assignment (on To Date). A value
+// the user typed stays; one filled in here for another employee or date is replaced, or cleared when
+// this employee has none.
+function zk_fill_salary(report) {
+	const employee = report.get_filter_value("employee");
+	const on_date = report.get_filter_value("to_date");
+	const request = (report.zk_salary_request = (report.zk_salary_request || 0) + 1);
+	const lookup = employee && on_date
+		? frappe.xcall("zk_push.zk_push.report.zk_time_card.zk_time_card.salary_from_structure", { employee, on_date })
+		: Promise.resolve({});
+	lookup
+		.catch(() => ({}))
+		.then((salary) => {
+			if (request !== report.zk_salary_request) return;  // a newer change is on its way
+			salary = salary || {};
+			const filled = (report.zk_salary_filled = report.zk_salary_filled || {});
+			const updates = [];
+			report._no_refresh = true;  // set them without a refresh each, then refresh once
+			for (const field of ZK_SALARY_FIELDS) {
+				const current = report.get_filter_value(field) || "";
+				const value = salary[field] || "";
+				if (current && current !== filled[field]) continue;  // typed by the user
+				filled[field] = value;
+				if (current !== value) updates.push(report.set_filter_value(field, value));
+			}
+			return Promise.all(updates).finally(() => {
+				report._no_refresh = false;
+				if (salary.assignment && updates.length) {
+					frappe.show_alert({ message: __("Salary filled in from {0}", [salary.assignment]), indicator: "green" });
+				}
+				report.refresh();
+			});
+		});
 }

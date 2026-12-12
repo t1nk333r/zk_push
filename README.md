@@ -515,6 +515,12 @@ employee.
 **Pay estimate.** Select one Employee, a *Monthly Salary* and at most 31 days (one pay month), and
 the totals add a rough estimate of that month's pay. It deducts:
 
+When the employee has a monthly **Salary Structure Assignment** in force on *To Date*, the salary
+fields fill in by themselves: *Monthly Salary* is the month's earnings as HRMS computes them (formulas
+included, before any deduction for days not worked), *Basic Salary for OT* the earnings whose
+component name contains "Basic" (or أساس), and *GOSI Wage* that basic plus the "Housing" (سكن)
+earnings. A value you type stays; users who may not read the employee's salary structure type it in.
+
 - the GOSI employee share of the *GOSI Wage* (basic plus housing, default the salary), limited to
   between 1,500 and 45,000. The default share is 9.75% for Saudis registered before 3 July 2024,
   10.75% for those registered since (rising each July), and 0 for non-Saudis.

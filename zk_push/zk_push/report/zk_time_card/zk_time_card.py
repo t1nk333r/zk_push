@@ -24,6 +24,8 @@ see zk_push.time_card for the rules. On top of what HRMS records:
   not marked and shifts saved when it closed, so later edits and shift changes do not change it.
 """
 
+import re
+
 import frappe
 from frappe import _
 from frappe.utils import add_days, cint, date_diff, flt, getdate, today
@@ -478,6 +480,49 @@ def half_day_absence(r, half_leave, unpaid, punched):
 		return 0.5 + 0.5 * unpaid
 	# No punches: one half counted as worked; the other is the leave, or missed without leave.
 	return 0.5 * unpaid if half_leave else 0.5
+
+
+# Earnings counted as basic salary (OT, GOSI) and as housing (GOSI) when the pay estimate fills in
+# from the Salary Structure: matched on the salary component's name, in English or Arabic.
+BASIC_COMPONENT_RE = re.compile(r"basic|أساس", re.IGNORECASE)
+HOUSING_COMPONENT_RE = re.compile(r"hous|سكن", re.IGNORECASE)
+
+
+@frappe.whitelist()
+def salary_from_structure(employee: str, on_date: str) -> dict:
+	"""The pay estimate's salary fields from the employee's Salary Structure Assignment in force on
+	`on_date`: the month's earnings as HRMS computes them (formulas included), the basic, and basic +
+	housing as the GOSI wage. Empty when there is none, it is not monthly, or the user may not read it."""
+	assignment = frappe.db.get_value(
+		"Salary Structure Assignment",
+		{"employee": employee, "docstatus": 1, "from_date": ("<=", getdate(on_date))},
+		["name", "salary_structure"],
+		order_by="from_date desc",
+		as_dict=True,
+	)
+	if not assignment or not frappe.has_permission("Salary Structure Assignment", "read", assignment.name):
+		return {}
+	if frappe.db.get_value("Salary Structure", assignment.salary_structure, "payroll_frequency") != "Monthly":
+		return {}
+	from hrms.payroll.doctype.salary_structure.salary_structure import make_salary_slip
+
+	try:
+		slip = make_salary_slip(assignment.salary_structure, employee=employee, posting_date=getdate(on_date),
+			for_preview=1, ignore_permissions=True)  # fmt: skip
+	except frappe.ValidationError:
+		# A structure HRMS cannot compute (a formula error, no holiday list...): the user types the salary.
+		frappe.clear_messages()
+		return {}
+	# default_amount: the full month, before HRMS scales it down for days not worked.
+	earnings = [(e.salary_component, flt(e.default_amount or e.amount)) for e in slip.earnings]
+	basic = sum(amount for component, amount in earnings if BASIC_COMPONENT_RE.search(component))
+	housing = sum(amount for component, amount in earnings if HOUSING_COMPONENT_RE.search(component))
+	return {
+		"assignment": assignment.name,
+		"monthly_salary": sum(amount for _component, amount in earnings),
+		"basic_salary": basic or None,
+		"gosi_wage": basic + housing if basic else None,
+	}
 
 
 def pay_cards(filters, rows, totals):
