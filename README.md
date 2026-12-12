@@ -431,7 +431,9 @@ Present with a clock in and no clock out. To fix such days:
 HRMS marks a day with only a clock in, or only a clock out, as **Absent**. ZK Push ticks
 **One Punch** on that Attendance and comments *"One punch: only one clock in/out. HR needs to check
 this day."* HR filters the Attendance list on **One Punch = Yes**. If the employee worked, approve an
-**Attendance Request** for the day; it turns Present and the flag clears.
+**Attendance Request** for the day; it turns Present and the flag clears. An Absent or One Punch
+Attendance has a **Request Attendance** button: it opens a new request for that day (employee, date
+and shift filled in), or the request already made for it.
 
 Every Attendance Request needs a **Justification**: *Forgot to Punch In*, *Forgot to Punch Out*,
 *Device Not Working* or *Other*. With *Other*, **Explanation** is required too. The server checks
