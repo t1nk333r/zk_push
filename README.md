@@ -526,6 +526,12 @@ With *Pay OT* ticked, it adds OT at the hourly wage plus 50% of the basic hourly
 Art. 107). It is not a payroll. It leaves out penalties, loans, other deductions, work on holidays and
 Ramadan hours.
 
+When the employee has a monthly **Salary Structure Assignment** in force on *To Date*, the salary
+fields fill in by themselves: *Monthly Salary* is the month's earnings as HRMS computes them (formulas
+included, before any deduction for days not worked), *Basic Salary for OT* the earnings whose
+component name contains "Basic" (or أساس), and *GOSI Wage* that basic plus the "Housing" (سكن)
+earnings. A value you type stays; users who may not read the employee's salary structure type it in.
+
 ## Reference
 
 ### How a request is handled
