@@ -511,8 +511,10 @@ def salary_from_structure(employee: str, on_date: str) -> dict:
 			for_preview=1, ignore_permissions=True)  # fmt: skip
 	except frappe.ValidationError:
 		# A structure HRMS cannot compute (a formula error, no holiday list...): the user types the salary.
-		frappe.clear_messages()
 		return {}
+	finally:
+		# The preview's notes ("Added tax components ...") are about payroll, not this report.
+		frappe.clear_messages()
 	# default_amount: the full month, before HRMS scales it down for days not worked.
 	earnings = [(e.salary_component, flt(e.default_amount or e.amount)) for e in slip.earnings]
 	basic = sum(amount for component, amount in earnings if BASIC_COMPONENT_RE.search(component))
