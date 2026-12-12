@@ -27,8 +27,12 @@ after_migrate = [
 after_install = ["zk_push.attendance.after_install", "zk_push.roles.setup", "zk_push.attendance_lock.setup"]
 before_uninstall = "zk_push.install.before_uninstall"
 
-# Fills in the employee's shift on a new Attendance Request (zk_push.attendance.request_shift).
-doctype_js = {"Attendance Request": "public/js/attendance_request.js"}
+# Attendance Request: fills in the employee's shift (zk_push.attendance.request_shift).
+# Attendance: an Absent or One Punch day gets a button that opens a request for it.
+doctype_js = {
+	"Attendance Request": "public/js/attendance_request.js",
+	"Attendance": "public/js/attendance.js",
+}
 
 # Commands that set a device user's password are for System Managers and IT only (HR Managers may
 # read the other commands).
