@@ -99,9 +99,12 @@
 ليوم عملت فيه لكنه يظهر غائباً أو تنقصه بصمة (عمل خارج المكتب أو نسيان البصمة):
 
 1. اضغط **Request Attendance**.
-2. املأ **From Date** و**To Date**، وعلّم **Half Day** إن كان نصف يوم، واختر **Reason** (*On Duty*
-   مهمة عمل أو *Work From Home* عمل من المنزل) واكتب **Explanation** (الشرح).
-3. اضغط **Save**. يُحفظ الطلب مسودة (**Draft**)، ويظهر مديرك في حقل **Approver**.
+2. املأ **From Date** و**To Date** (أيام كاملة، ولنصف يوم اطلب إجازة)، واختر **Reason** (*On Duty* مهمة
+   عمل أو *Work From Home* عمل من المنزل) و**Justification** (المبرر، إلزامي): *Forgot to Punch In*
+   (نسيت بصمة الدخول)، *Forgot to Punch Out* (نسيت بصمة الخروج)، *Device Not Working* (الجهاز لا يعمل)
+   أو *Other* (أخرى). واكتب **Explanation** (الشرح)، وهو إلزامي عند اختيار *Other*.
+3. اضغط **Save**. يُحفظ الطلب مسودة (**Draft**)، وتُملأ **Shift** (الوردية) إن كانت لك وردية واحدة،
+   ويظهر مديرك في حقل **Approver**.
 4. اضغط **Actions ← Send for Approval**. يذهب الطلب إلى مديرك (*Pending Manager*).
 
 <p>

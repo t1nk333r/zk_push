@@ -21,8 +21,8 @@ site; the names and dates there are demo data.
    *Attendance Device ID* matches the user ID on the device.
 3. Every hour HRMS turns the checkins of each finished shift into **Attendance**: Present, Half Day or
    Absent, with late entry and early exit.
-4. A day with only one punch is marked Absent and flagged **One Punch**. The employee justifies it
-   with an **Attendance Request**; their manager approves it and the day turns Present.
+4. A day with only one punch is marked Absent and flagged **One Punch**. The employee opens that day,
+   clicks **Request Attendance** and says why; their manager approves it and the day turns Present.
 5. Two days after the pay period ends, the period locks and the **ZK Time Card** of that period is
    saved.
 
@@ -100,6 +100,10 @@ employee and processes all their waiting punches.
 **ZK Unmatched Users** lists every device user ID that has punches but no employee, with the name typed
 on the device and how many punches wait. Click **Map** (1) on a row.
 
+To map many at once, tick them and use **Selected → Map** (2): pick an employee on each row (an
+employee whose name matches the name on the device is filled in), and rows left blank are skipped.
+**Selected → Export** downloads the ticked rows.
+
 ![ZK Unmatched Users report](img/hr-07-unmatched-users.png)
 
 Pick the employee and click **Map and Process Punches**. Their waiting punches become checkins right
@@ -148,8 +152,11 @@ HRMS makes Attendance only from shifts set up for it. On each **Shift Type** sta
 ![Attendance filtered on One Punch](img/hr-15-attendance-one-punch-list.png)
 
 The Attendance shows **Status** Absent (1), **One Punch** ticked (2), and a comment saying which punch
-is missing. If the employee worked, they send an Attendance Request (part C); once it is approved the
-day turns Present and the flag clears.
+is missing. If the employee worked, they click **Request Attendance** (3) on that day (part C); once
+the request is approved the day turns Present and the flag clears. HR can click it too, to make the
+request for an employee, for example after the period closed. The button shows on an Absent or One
+Punch day that no request has corrected yet; if a request already covers the day, it opens that
+request.
 
 ![One Punch Attendance](img/hr-16-attendance-one-punch-form.png)
 
@@ -204,8 +211,8 @@ When a period locks with requests still undecided, HR gets a notification.
 
 ![HR notification](img/hr-22-hr-notifications.png)
 
-Open the request: it shows **Pending HR**. Click **Actions → Approve** (1) or **Reject** (2). Nobody
-can approve their own request.
+Open the request: it shows **Pending HR**, with the employee's **Justification** and **Explanation**.
+Click **Actions → Approve** (1) or **Reject** (2). Nobody can approve their own request.
 
 ![Pending HR request](img/hr-23-pending-hr.png)
 
@@ -217,6 +224,8 @@ HR User, Attendance Period Manager, IT and System Manager can open it.
 1. Filters: dates, employee (blank: everyone), overtime and missing punch minutes.
 2. Totals for the dates: Actual ATT (time to pay), OT, Work Time, Late, Early, and the days by status.
 3. **Excel Time Card**: a print-ready workbook, one sheet per employee, with signature lines.
+4. **Selected**: tick rows, then **Export** for just those rows (Excel or CSV), or **Excel Time Card**
+   for the whole period of each ticked employee.
 
 ![ZK Time Card](img/hr-19-time-card.png)
 
@@ -229,9 +238,14 @@ do not change a closed period.
 
 ![ZK Time Card rows](img/hr-19b-time-card-rows.png)
 
-**Pay estimate.** Select one employee, at most one month, and fill **Monthly Salary**. The totals add
-GOSI, the absence and late/early deductions, and an estimated net pay. It is an estimate, not a
-payroll.
+**Pay estimate.** Select one employee and at most one month. The totals add GOSI, the absence and
+late/early deductions, and an estimated net pay. It is an estimate, not a payroll.
+
+When the employee has a monthly **Salary Structure Assignment**, the salary fields (1) fill in by
+themselves from it: **Monthly Salary** is the month's earnings, **GOSI Wage** the "Basic" plus
+"Housing" earnings, and **Basic Salary for OT** (shown when *Pay OT* is ticked) the "Basic" earnings.
+A value you type stays. Without one, or without access to the employee's salary structure, type the
+salary in.
 
 ![Pay estimate](img/hr-20-pay-estimate.png)
 
@@ -251,7 +265,8 @@ of the requests still waiting.
 ### B2. Approve or reject
 
 Click the notification (or open **Attendance Request**). The request shows **Pending Manager**, the
-days, the reason, the explanation and any attachment. Click **Actions**, then:
+days, the reason, the employee's **Justification** and **Explanation** (3), and any attachment. Click
+**Actions**, then:
 
 1. **Approve**: the request is submitted and the day's attendance is corrected.
 2. **Reject**: the request is closed; the employee can send a new one.
@@ -266,24 +281,27 @@ Decide before the period locks (the 18th). After that, the requests you did not 
 
 ### C1. Check your days
 
-Open **Attendance**. You see only your own days. Look for **Absent** days, and tick **One Punch** to
-see the days with only one punch.
+Open **Attendance**. You see only your own days. Look for **Absent** days, and tick **One Punch** (1)
+to see the days with only one punch. Click a day to open it (2).
 
 ![My attendance](img/emp-01-my-attendance.png)
 
 ### C2. Justify a day
 
-Open **Attendance Request** and click **Add Attendance Request**.
+On an Absent or One Punch day, click **Request Attendance** (1). If you already sent a request for
+that day, it opens that request instead.
 
-1. **Employee**: pick yourself.
-2. **From Date** and **To Date**: the day or days to justify.
-3. **Shift**: filled in when you have only one shift; with several, pick the one for those days.
-4. **Reason**: *On Duty* (work outside the office, forgot to punch) or *Work From Home*.
-5. **Justification** (required): *Forgot to Punch In*, *Forgot to Punch Out*, *Device Not Working* or
+![Request Attendance button](img/emp-01b-request-attendance-button.png)
+
+A new Attendance Request opens for that day:
+
+1. Already filled in: your name, **From Date** and **To Date** (the day), your **Shift**, and
+   **Reason** *On Duty*. Change the reason to *Work From Home* if you worked from home.
+2. **Justification** (required): *Forgot to Punch In*, *Forgot to Punch Out*, *Device Not Working* or
    *Other*.
-6. **Explanation**: what happened. Required when the justification is *Other*. You can attach a
+3. **Explanation**: what happened. Required when the justification is *Other*. You can attach a
    document with the paperclip in the sidebar.
-7. **Save**.
+4. **Save**.
 
 ![New Attendance Request](img/emp-02-new-request.png)
 
@@ -296,9 +314,17 @@ notified. After sending you can no longer change it.
 
 ![Send for Approval](img/emp-04-send-for-approval.png)
 
+A request is for whole days. For half a day off, use a Leave Application.
+
+**Several days at once.** Open **Attendance Request** and click **Add Attendance Request** (see C3).
+Pick yourself as **Employee**, the **From Date** and **To Date**, then fill in **Reason**,
+**Justification** and **Explanation** as above. **Shift** is filled in when you have only one shift;
+with several, pick the one for those days.
+
 ### C3. Follow your requests
 
-The **Attendance Request** list shows the state of each of your requests.
+The **Attendance Request** list shows the state of each of your requests. **Add Attendance Request**
+(1) makes a request for several days.
 
 ![My requests](img/emp-06-my-requests.png)
 
